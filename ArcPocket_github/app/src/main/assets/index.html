@@ -56,7 +56,7 @@ details{margin-top:14px}summary{color:var(--mut)}
 const BASE="https://arctracker.io";
 const $=s=>document.querySelector(s);
 let S=JSON.parse(localStorage.getItem("rp_cfg")||"{}");
-let D={items:{},hid:[],proj:[],quests:[],stash:{},uh:{},up:{},uq:[],raw:{}};
+let D={items:{},hid:[],proj:[],quests:[],stash:{},uh:{},up:[],sn:{},ok:false,uq:[],raw:{}};
 let T="need",Q="";
 
 /* --- Réseau : dans l'APK, une passerelle native (NativeHttp) contourne les blocages CORS --- */
@@ -71,7 +71,7 @@ function http(url,h){
 function arr(x){
   if(Array.isArray(x))return x;
   if(x&&typeof x=="object"){
-    for(const k of ["data","items","modules","projects","quests"])if(x[k]!=null){const r=arr(x[k]);if(r.length)return r}
+    for(const k of ["data","items","modules","projects","quests","hideoutModules"])if(x[k]!=null){const v=x[k],r=Array.isArray(v)?v:(k=="hideoutModules"?Object.values(v):arr(v));if(r.length)return r}
     for(const v of Object.values(x))if(Array.isArray(v))return v;
   }
   return[];
@@ -83,12 +83,12 @@ const iid=i=>i.itemId||i.id||(i.item&&i.item.id);
 /* --- Synchronisation --- */
 function status(t,e){const s=$("#st");s.textContent=t;s.className=e?"e":""}
 async function pub(p){
-  try{const c=localStorage.getItem("rp_c"+p);if(c)return JSON.parse(c)}catch(e){}
+  try{const c=JSON.parse(localStorage.getItem("rp_d"+p));if(c&&c.j&&Date.now()-c.t<864e5){D.raw[p]="(en cache, renouvelé chaque jour)";return c.j}}catch(e){}
   const r=await http(BASE+p,{});
   D.raw[p]=r.body.slice(0,1500);
   if(r.status!=200)throw{status:r.status,p};
   const j=JSON.parse(r.body);
-  try{localStorage.setItem("rp_c"+p,JSON.stringify(j))}catch(e){}
+  try{localStorage.setItem("rp_d"+p,JSON.stringify({t:Date.now(),j}))}catch(e){}
   return j;
 }
 async function sync(){
@@ -100,16 +100,15 @@ async function sync(){
       if(!S.appKey||!S.userKey){tab("cfg");return status("Ajoute tes deux clés dans Réglages.",1)}
       const h={"X-App-Key":S.appKey,"Authorization":"Bearer "+S.userKey},lc="locale="+(S.lang||"fr");
       const usr=async p=>{const r=await http(BASE+p,h);D.raw[p]=r.body.slice(0,1500);if(r.status!=200)throw{status:r.status,p};return JSON.parse(r.body)};
-      const [it,hi,pr,qu]=await Promise.all(["/api/items","/api/hideout","/api/projects","/api/quests"].map(pub));
+      const [it,hi]=await Promise.all(["/api/items","/api/hideout"].map(pub));
       const [st,uh,up,uq]=await Promise.all(["/api/v2/user/stash?per_page=500&"+lc,"/api/v2/user/hideout?"+lc,"/api/v2/user/projects?"+lc,"/api/v2/user/quests?filter=incomplete&"+lc].map(usr));
-      raw={it,hi,pr,qu,st,uh,up,uq};
+      raw={it,hi,st,uh,up,uq};
     }
     D.items={};arr(raw.it).forEach(i=>D.items[i.id]=i);
-    D.hid=arr(raw.hi);D.proj=arr(raw.pr);D.quests=arr(raw.qu);
-    D.stash={};arr(raw.st).forEach(i=>{const id=iid(i);if(id)D.stash[id]=(D.stash[id]||0)+(i.quantity??1)});
-    D.uh={};arr(raw.uh).forEach(m=>D.uh[m.id||m.moduleId||m.slug]=m.level??m.currentLevel??m.unlockedLevel??0);
-    D.up={};arr(raw.up).forEach(p=>D.up[p.id||p.projectId]=num(p.completedPhases??p.currentPhase??p.phase));
-    D.uq=arr(raw.uq).map(q=>q.questId||q.id||(q.quest&&q.quest.id)||q);
+    D.hid=arr(raw.hi);D.sn={};
+    D.stash={};arr(raw.st).forEach(i=>{const id=iid(i);if(id){D.stash[id]=(D.stash[id]||0)+(i.quantity??1);if(typeof i.name=="string")D.sn[id]=i.name}});
+    D.uh={};arr(raw.uh).forEach(m=>D.uh[m.id]=m.currentLevel??m.level??0);
+    D.up=arr(raw.up);D.uq=arr(raw.uq);D.ok=true;
     status("À jour · "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+(S.demo?" (démo)":""));
   }catch(e){
     const m={401:"Clé refusée : vérifie la clé de l’appli et ta clé personnelle.",403:"Droits insuffisants : ta clé personnelle doit autoriser stash, quêtes, atelier et projets.",404:"Pas de données pour ce compte.",429:"Trop de requêtes : réessaie dans quelques minutes."}[e.status];
@@ -121,15 +120,19 @@ async function sync(){
 /* --- Calcul des objets à ramasser --- */
 function needs(){
   const N={},next=S.all!==true;
-  const add=(id,q,src)=>{const n=N[id]||(N[id]={id,need:0,src:[]});n.need+=q;n.src.push(src)};
+  const add=(id,q,src)=>{const n=N[id]||(N[id]={id,need:0,src:[]});n.need+=q;if(!n.src.includes(src))n.src.push(src)};
   D.hid.forEach(m=>{
     const cur=D.uh[m.id]??0;
     const ls=(m.levels||[]).filter(l=>l.level>cur).sort((a,b)=>a.level-b.level);
     (next?ls.slice(0,1):ls).forEach(l=>(l.requirementItemIds||[]).forEach(r=>add(r.itemId,r.quantity,L(m.name)+" niv. "+l.level)));
   });
-  D.proj.forEach(p=>{
-    const cur=D.up[p.id]??0,ph=(p.phases||[]).slice(cur);
-    (next?ph.slice(0,1):ph).forEach((f,i)=>(f.requirementItemIds||[]).forEach(r=>add(r.itemId,r.quantity,L(p.name)+" phase "+(cur+i+1))));
+  const G=D.up.length&&D.up[0].requirements?[{name:"",ph:D.up}]:D.up.map(p=>({name:L(p.name),ph:p.phases||p.stages||[]}));
+  G.forEach(g=>{
+    const open=g.ph.filter(f=>!f.completed);
+    (next?open.slice(0,1):open).forEach(f=>(f.requirements||[]).forEach(r=>{
+      const m=(r.required||0)-(r.submitted||0);
+      if(m>0)add(r.itemId,m,(g.name?g.name+" · ":"")+"phase "+(f.phase??"")+(f.name?" "+L(f.name):""));
+    }));
   });
   return Object.values(N).map(n=>({...n,have:D.stash[n.id]||0,miss:Math.max(0,n.need-(D.stash[n.id]||0))}));
 }
@@ -148,16 +151,16 @@ function render(){
     v.innerHTML=`<div class="bar"><input id="q" type="search" placeholder="Chercher un objet" value="${Q}"></div>`+
       (a.length?`<div class="sum">${a.length} objets à trouver · ${tot} pièces manquantes</div>`+a.map(n=>{
         const it=D.items[n.id]||{},p=Math.min(100,Math.round(n.have/n.need*100));
-        return `<div class="row ${n.miss?"":"done"}" style="--rc:${RC[it.rarity]||""}"><div class="top"><span class="nm">${L(it.name)||n.id}</span><span class="qty">${n.have} / ${n.need}</span></div><div class="pg"><i style="width:${p}%"></i></div><div class="sub">${n.miss?"Il en manque "+n.miss+" · ":"Complet · "}${n.src.join(", ")}</div></div>`}).join("")
-      :`<div class="empty">${D.hid.length?"Rien à ramasser pour l’instant.":"Aucune donnée. Appuie sur Actualiser."}</div>`);
+        return `<div class="row ${n.miss?"":"done"}" style="--rc:${RC[it.rarity]||""}"><div class="top"><span class="nm">${L(it.name)||D.sn[n.id]||n.id}</span><span class="qty">${n.have} / ${n.need}</span></div><div class="pg"><i style="width:${p}%"></i></div><div class="sub">${n.miss?"Il en manque "+n.miss+" · ":"Complet · "}${n.src.join(", ")}</div></div>`}).join("")
+      :`<div class="empty">${D.ok?"Rien à ramasser pour l’instant.":"Aucune donnée. Appuie sur Actualiser."}</div>`);
     const q=$("#q");q&&q.addEventListener("input",e=>{Q=e.target.value.toLowerCase();render();const x=$("#q");x.focus();x.setSelectionRange(99,99)});
   }else if(T=="q"){
-    const a=D.quests.filter(q=>D.uq.includes(q.id));
-    v.innerHTML=a.length?`<div class="sum">${a.length} quêtes en cours</div>`+a.map(q=>`<div class="row"><div class="nm">${L(q.name)}</div><div class="sub">${q.trader||""}${q.objectives?" · "+(q.objectives.map(L).join(" / ")).slice(0,140):""}</div></div>`).join(""):`<div class="empty">Aucune quête en cours trouvée.</div>`;
+    const a=D.uq.filter(q=>!q.completed).sort((x,y)=>(x.trader||"").localeCompare(y.trader||""));
+    v.innerHTML=a.length?`<div class="sum">${a.length} quêtes en cours</div>`+a.map(q=>`<div class="row"><div class="nm">${L(q.name)}</div><div class="sub">${q.trader||""}</div></div>`).join(""):`<div class="empty">Aucune quête en cours trouvée.</div>`;
   }else cfg(v);
 }
 function cfg(v){
-  v.innerHTML=`<div class="sub" style="margin-bottom:8px">Version 1</div><div class="help"><b>Deux clés sont nécessaires</b> (voir la doc de l’API) :<br>1. <b>Clé de l’appli</b> (arc_k1_…) : à créer sur arctracker.io/developers/apps.<br>2. <b>Ta clé personnelle</b> (arc_u1_…) : Réglages du site &gt; Accès développeur, avec les droits stash, quêtes, atelier et projets.</div>
+  v.innerHTML=`<div class="sub" style="margin-bottom:8px">Version 2</div><div class="help"><b>Deux clés sont nécessaires</b> (voir la doc de l’API) :<br>1. <b>Clé de l’appli</b> (arc_k1_…) : à créer sur arctracker.io/developers/apps.<br>2. <b>Ta clé personnelle</b> (arc_u1_…) : Réglages du site &gt; Accès développeur, avec les droits stash, quêtes, atelier et projets.</div>
   <div class="f"><span>Clé de l’appli</span><input id="ak" type="password" autocomplete="off" value="${S.appKey||""}"></div>
   <div class="f"><span>Ta clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}"></div>
   <div class="f"><span>Langue</span><select id="lg"><option value="fr">Français</option><option value="en">English</option></select></div>
@@ -177,11 +180,12 @@ function tab(t){T=t;render()}
 function demo(){
   const n=(fr,en)=>({fr,en});
   return{
-    it:[{id:"metal_parts",name:n("Pièces métalliques","Metal Parts"),rarity:"Common"},{id:"steel_spring",name:n("Ressort en acier","Steel Spring"),rarity:"Uncommon"},{id:"duct_tape",name:n("Ruban adhésif","Duct Tape"),rarity:"Common"},{id:"battery",name:n("Batterie","Battery"),rarity:"Rare"},{id:"wires",name:n("Fils électriques","Wires"),rarity:"Uncommon"}],
-    hi:[{id:"workbench",name:n("Établi","Workbench"),levels:[{level:1,requirementItemIds:[]},{level:2,requirementItemIds:[{itemId:"metal_parts",quantity:20},{itemId:"duct_tape",quantity:5}]},{level:3,requirementItemIds:[{itemId:"steel_spring",quantity:8}]}]},{id:"medbay",name:n("Infirmerie","Med Station"),levels:[{level:1,requirementItemIds:[]},{level:2,requirementItemIds:[{itemId:"wires",quantity:6},{itemId:"battery",quantity:2}]}]}],
-    pr:[],qu:[{id:"a_bad_feeling",name:n("Un mauvais pressentiment","A Bad Feeling"),trader:"Celeste",objectives:[n("Trouver et fouiller une Sonde ARC","Find and search any ARC Probe")]}],
-    st:{items:[{itemId:"metal_parts",quantity:12},{itemId:"duct_tape",quantity:5},{itemId:"wires",quantity:2}]},
-    uh:{modules:[{id:"workbench",level:1},{id:"medbay",level:1}]},up:{projects:[]},uq:{quests:[{questId:"a_bad_feeling"}]}
+    it:{items:[{id:"metal_parts",name:n("Pièces métalliques","Metal Parts"),rarity:"Common"},{id:"battery",name:n("Batterie","Battery"),rarity:"Rare"},{id:"wires",name:n("Fils électriques","Wires"),rarity:"Uncommon"},{id:"exodus_modules",name:n("Modules Exodus","Exodus Modules"),rarity:"Epic"}]},
+    hi:{hideoutModules:{workbench:{id:"workbench",name:n("Établi","Workbench"),levels:[{level:2,requirementItemIds:[{itemId:"metal_parts",quantity:20}]}]}}},
+    st:{data:{items:[{itemId:"metal_parts",name:"Pièces métalliques",quantity:12},{itemId:"wires",name:"Fils électriques",quantity:2}]}},
+    uh:{data:{modules:[{id:"workbench",currentLevel:1,maxLevel:3}]}},
+    up:{data:{projects:[{id:"exp",name:"Expédition",phases:[{phase:1,name:"Fondations",completed:true,requirements:[]},{phase:2,name:"Colosses",completed:false,requirements:[{itemId:"exodus_modules",required:5,submitted:3},{itemId:"battery",required:3,submitted:0},{itemId:"wires",required:6,submitted:2}]}]}]}},
+    uq:{data:{quests:[{id:"a_dead_end",name:"Une impasse",trader:"Shani",completed:false},{id:"a_rising_tide",name:"La marée montante",trader:"Celeste",completed:false}]}}
   };
 }
 $("#sync").onclick=sync;
