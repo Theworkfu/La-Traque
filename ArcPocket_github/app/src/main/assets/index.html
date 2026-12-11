@@ -53,13 +53,13 @@ details{margin-top:14px}summary{color:var(--mut)}
 <header><h1>Raid Pocket</h1><button class="p" id="sync">Actualiser</button></header>
 <div id="st"></div>
 <main id="v"></main>
-<nav id="nav"><button data-t="need" class="on">À ramasser</button><button data-t="q">Quêtes</button><button data-t="cfg">Réglages</button></nav>
+<nav id="nav"><button data-t="need" class="on">À ramasser</button><button data-t="rs">Recherche</button><button data-t="q">Quêtes</button><button data-t="cfg">Réglages</button></nav>
 
 <script>
 const BASE="https://arctracker.io";
 const $=s=>document.querySelector(s);
 let S=JSON.parse(localStorage.getItem("rp_cfg")||"{}");
-let D={items:{},hid:[],proj:[],quests:[],stash:{},uh:{},up:[],sn:{},ok:false,uq:[],raw:{}};
+let D={items:{},hid:[],proj:[],quests:[],stash:{},uh:{},up:[],sn:{},ok:false,uq:[],raw:{},rs:[],rsErr:"",rn:{}};
 let T="need",Q="";
 
 /* --- Réseau : dans l'APK, une passerelle native (NativeHttp) contourne les blocages CORS --- */
@@ -96,6 +96,48 @@ async function mcp(){
     let k=3;
     for(const t of ok){r=await post({jsonrpc:"2.0",id:++k,method:"tools/call",params:{name:t.name,arguments:{}}});say("\n== "+t.name+" ("+r.status+")\n"+r.body.slice(0,2500))}
   }catch(e){say("Erreur : "+(e.message||e))}
+}
+
+/* --- Recherches et améliorations d'armes suivies : via l'assistant IA d'ArcTracker (MCP), lecture seule --- */
+let MS="";
+async function mpost(b){
+  const h={"Content-Type":"application/json","Accept":"application/json, text/event-stream","Authorization":"Bearer "+S.userKey};
+  if(MS)h["Mcp-Session-Id"]=MS;
+  const r=await http("https://mcp.arctracker.io/mcp",h,"POST",JSON.stringify(b));
+  if(r.headers&&r.headers["mcp-session-id"])MS=r.headers["mcp-session-id"];
+  return r;
+}
+function mparse(t){let o=null;for(const l of String(t).split("\n")){const x=l.startsWith("data:")?l.slice(5).trim():l.trim();if(x[0]=="{"){try{const j=JSON.parse(x);if(j.result||j.error)o=j}catch(e){}}}return o}
+async function secondary(){
+  MS="";
+  let r=await mpost({jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"raid-pocket",version:"7"}}});
+  if(r.status!=200)throw{status:r.status,p:"assistant IA"};
+  await mpost({jsonrpc:"2.0",method:"notifications/initialized"});
+  const out=[];let off=0;
+  for(let k=0;k<8;k++){
+    r=await mpost({jsonrpc:"2.0",id:10+k,method:"tools/call",params:{name:"get_my_needs",arguments:{kinds:["research","upgrade"],language:S.lang||"fr",limit:30,offset:off}}});
+    D.raw["assistant IA · get_my_needs"]=r.body.slice(0,1500);
+    const j=mparse(r.body);
+    if(!j||j.error)throw{message:(j&&j.error&&j.error.message)||"réponse illisible"};
+    const txt=(j.result.content||[]).map(c=>c.text||"").join("");
+    let d;try{d=JSON.parse(txt)}catch(e){d=JSON.parse(txt.slice(txt.indexOf("{"),txt.lastIndexOf("}")+1))}
+    out.push(...(d.groups||[]));
+    if(d.nextOffset!=null)off=d.nextOffset;else break;
+  }
+  return out;
+}
+function needs2(){
+  const N={};
+  D.rs.forEach(g=>{
+    const lab=(g.kind=="upgrade"?"Amélioration":"Recherche")+" · "+(g.name||g.id);
+    (g.items||[]).forEach(i=>{
+      D.rn[i.id]=i.name;
+      const n=N[i.id]||(N[i.id]={id:i.id,need:0,have:0,src:[]});
+      n.need+=i.needed||0;n.have=Math.max(n.have,i.owned||0);
+      if(!n.src.includes(lab))n.src.push(lab);
+    });
+  });
+  return Object.values(N).map(n=>({...n,miss:Math.max(0,n.need-n.have)}));
 }
 
 /* --- Aides de lecture tolérantes (la forme exacte des réponses sera confirmée avec tes vraies données) --- */
@@ -140,6 +182,8 @@ async function sync(){
     D.stash={};arr(raw.st).forEach(i=>{const id=iid(i);if(id){D.stash[id]=(D.stash[id]||0)+(i.quantity??1);if(typeof i.name=="string")D.sn[id]=i.name}});
     D.uh={};arr(raw.uh).forEach(m=>D.uh[m.id]=m.currentLevel??m.level??0);
     D.up=arr(raw.up);D.uq=arr(raw.uq);D.ok=true;
+    D.rs=[];D.rsErr="";
+    if(!S.demo&&S.userKey){try{D.rs=await secondary()}catch(e){D.rsErr=e.status?("Accès assistant IA refusé ou indisponible ("+e.status+").") :("Erreur : "+(e.message||e))}}
     status("À jour · "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+(S.demo?" (démo)":""));
   }catch(e){
     const m={401:"Clé refusée : vérifie la clé de l’appli et ta clé personnelle.",403:"Droits insuffisants : ta clé personnelle doit autoriser stash, quêtes, atelier et projets.",404:"Pas de données pour ce compte.",429:"Trop de requêtes : réessaie dans quelques minutes."}[e.status];
@@ -149,7 +193,13 @@ async function sync(){
 }
 
 /* --- Calcul des objets à ramasser --- */
-function groups(){return D.up.length&&D.up[0].requirements?[{key:"Projets",name:"",ph:D.up}]:D.up.map(p=>({key:L(p.name)||p.id||"Projet",name:L(p.name),ph:p.phases||p.stages||[]}))}
+function keepProj(p){
+  const t=(String(p.id||"")+" "+L(p.name)+" "+(p.name&&p.name.en||"")+" "+(p.type||"")+" "+(p.category||"")+" "+(p.kind||"")).toLowerCase();
+  if(/exp[eé]d/.test(t))return false;
+  const w=(S.pj===undefined?"invités, guests":S.pj).split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+  return !w.length||w.some(x=>t.includes(x));
+}
+function groups(){return D.up.length&&D.up[0].requirements?[{key:"Projets",name:"",ph:D.up}]:D.up.filter(keepProj).map(p=>({key:L(p.name)||p.id||"Projet",name:L(p.name),ph:p.phases||p.stages||[]}))}
 function needs(){
   const N={},next=S.all!==true;
   const add=(id,q,src)=>{const n=N[id]||(N[id]={id,need:0,src:[]});n.need+=q;if(!n.src.includes(src))n.src.push(src)};
@@ -175,31 +225,39 @@ function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.lengt
 const RC={Common:"#8a979f",Uncommon:"#5fbf6a",Rare:"#4aa3ff",Epic:"#b070ff",Legendary:"#f0b04a"};
 
 /* --- Affichage --- */
+function row(n){
+  const it=D.items[n.id]||{},p=Math.min(100,Math.round(n.have/n.need*100));
+  return `<div class="row ${n.miss?"":"done"}" style="--rc:${RC[it.rarity]||""}"><img class="ic" alt="" src="${img(it,n.id)[0]}" data-f="${img(it,n.id)[1]}" onerror="ie(this)"><div class="bd"><div class="top"><span class="nm">${L(it.name)||D.sn[n.id]||D.rn[n.id]||n.id}</span><span class="qty">${n.have} / ${n.need}</span></div><div class="pg"><i style="width:${p}%"></i></div><div class="sub">${n.miss?"Il en manque "+n.miss+" · ":"Complet · "}${n.src.join(", ")}</div></div></div>`;
+}
+function list(v,a,empty,head){
+  const tot=a.reduce((s,n)=>s+n.miss,0);
+  if(S.hide!==false)a=a.filter(n=>n.miss>0);
+  if(Q)a=a.filter(n=>L((D.items[n.id]||{}).name||D.rn[n.id]||n.id).toLowerCase().includes(Q));
+  a.sort((x,y)=>y.miss-x.miss);
+  v.innerHTML=(head||"")+`<div class="bar"><input id="q" type="search" placeholder="Chercher un objet" value="${Q}"></div>`+
+    (a.length?`<div class="sum">${a.length} objets à trouver · ${tot} pièces manquantes</div>`+a.map(row).join(""):`<div class="empty">${empty}</div>`);
+  const q=$("#q");q&&q.addEventListener("input",e=>{Q=e.target.value.toLowerCase();render();const x=$("#q");x.focus();x.setSelectionRange(99,99)});
+}
 function render(){
   const v=$("#v");
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t==T));
   if(T=="need"){
-    let a=needs();
-    const tot=a.reduce((s,n)=>s+n.miss,0);
-    if(S.hide!==false)a=a.filter(n=>n.miss>0);
-    if(Q)a=a.filter(n=>L((D.items[n.id]||{}).name||n.id).toLowerCase().includes(Q));
-    a.sort((x,y)=>y.miss-x.miss);
-    v.innerHTML=`<div class="bar"><input id="q" type="search" placeholder="Chercher un objet" value="${Q}"></div>`+
-      (a.length?`<div class="sum">${a.length} objets à trouver · ${tot} pièces manquantes</div>`+a.map(n=>{
-        const it=D.items[n.id]||{},p=Math.min(100,Math.round(n.have/n.need*100));
-        return `<div class="row ${n.miss?"":"done"}" style="--rc:${RC[it.rarity]||""}"><img class="ic" alt="" src="${img(it,n.id)[0]}" data-f="${img(it,n.id)[1]}" onerror="ie(this)"><div class="bd"><div class="top"><span class="nm">${L(it.name)||D.sn[n.id]||n.id}</span><span class="qty">${n.have} / ${n.need}</span></div><div class="pg"><i style="width:${p}%"></i></div><div class="sub">${n.miss?"Il en manque "+n.miss+" · ":"Complet · "}${n.src.join(", ")}</div></div></div>`}).join("")
-      :`<div class="empty">${D.ok?"Rien à ramasser pour l’instant.":"Aucune donnée. Appuie sur Actualiser."}</div>`);
-    const q=$("#q");q&&q.addEventListener("input",e=>{Q=e.target.value.toLowerCase();render();const x=$("#q");x.focus();x.setSelectionRange(99,99)});
+    list(v,needs(),D.ok?"Rien à ramasser pour l’instant.":"Aucune donnée. Appuie sur Actualiser.");
+  }else if(T=="rs"){
+    list(v,needs2(),D.rsErr?"":(D.ok?"Rien à ramasser pour les recherches et améliorations suivies.":"Aucune donnée. Appuie sur Actualiser."),
+      (D.rsErr?`<div class="help"><b>${D.rsErr}</b><br>Vérifie ta clé personnelle, ou lance le test dans Réglages.</div>`:"")+
+      `<div class="help">Recherches et améliorations d’armes que tu <b>suis sur arctracker.io</b> (les expéditions n’y sont jamais comptées).</div>`);
   }else if(T=="q"){
     const a=D.uq.filter(q=>!q.completed).sort((x,y)=>(x.trader||"").localeCompare(y.trader||""));
     v.innerHTML=a.length?`<div class="sum">${a.length} quêtes en cours</div>`+a.map(q=>`<div class="row"><div class="bd"><div class="nm">${L(q.name)}</div><div class="sub">${q.trader||""}</div></div></div>`).join(""):`<div class="empty">Aucune quête en cours trouvée.</div>`;
   }else cfg(v);
 }
 function cfg(v){
-  v.innerHTML=`<div class="sub" style="margin-bottom:8px">Version 6</div><div class="help"><b>Deux clés sont nécessaires</b> (voir la doc de l’API) :<br>1. <b>Clé de l’appli</b> (arc_k1_…) : à créer sur arctracker.io/developers/apps.<br>2. <b>Ta clé personnelle</b> (arc_u1_…) : Réglages du site &gt; Accès développeur, avec les droits stash, quêtes, atelier et projets.</div>
+  v.innerHTML=`<div class="sub" style="margin-bottom:8px">Version 7</div><div class="help"><b>Deux clés sont nécessaires</b> (voir la doc de l’API) :<br>1. <b>Clé de l’appli</b> (arc_k1_…) : à créer sur arctracker.io/developers/apps.<br>2. <b>Ta clé personnelle</b> (arc_u1_…) : Réglages du site &gt; Accès développeur, avec les droits stash, quêtes, atelier et projets.</div>
   <div class="f"><span>Clé de l’appli</span><input id="ak" type="password" autocomplete="off" value="${S.appKey||""}"></div>
   <div class="f"><span>Ta clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}"></div>
   <div class="f"><span>Langue</span><select id="lg"><option value="fr">Français</option><option value="en">English</option></select></div>
+  <div class="f"><span>Projets affichés (mots-clés séparés par des virgules ; vide = tous sauf expéditions)</span><input id="pj" value="${S.pj===undefined?"invités, guests":S.pj}"></div>
   <label class="t"><input type="checkbox" id="nx" ${S.all?"":"checked"}>Prochain niveau seulement (atelier, projets)</label>
   <label class="t"><input type="checkbox" id="hd" ${S.hide===false?"":"checked"}>Masquer les objets déjà complets</label>
   <div class="bar"><button class="p" id="sv">Enregistrer et actualiser</button><button id="dm">${S.demo?"Quitter la démo":"Mode démo"}</button></div>
@@ -207,7 +265,7 @@ function cfg(v){
   <details><summary>Données brutes (pour vérifier)</summary>${Object.entries(D.raw).map(([k,x])=>`<div class="sub">${k}</div><pre class="rw"></pre>`).join("")||"<div class='sub'>Rien pour l’instant.</div>"}</details>`;
   $("#lg").value=S.lang||"fr";
   document.querySelectorAll("pre.rw").forEach((p,i)=>p.textContent=Object.values(D.raw)[i]);
-  $("#sv").onclick=()=>{S.appKey=$("#ak").value.trim();S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.all=!$("#nx").checked;S.hide=$("#hd").checked;S.demo=false;save();tab("need");sync()};
+  $("#sv").onclick=()=>{S.appKey=$("#ak").value.trim();S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.all=!$("#nx").checked;S.hide=$("#hd").checked;S.pj=$("#pj").value;S.demo=false;save();tab("need");sync()};
   $("#mt").onclick=mcp;
   $("#dm").onclick=()=>{S.demo=!S.demo;save();tab("need");sync()};
 }
