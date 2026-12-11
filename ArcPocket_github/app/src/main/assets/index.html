@@ -121,6 +121,7 @@ async function sync(){
 }
 
 /* --- Calcul des objets à ramasser --- */
+function groups(){return D.up.length&&D.up[0].requirements?[{key:"Projets",name:"",ph:D.up}]:D.up.map(p=>({key:L(p.name)||p.id||"Projet",name:L(p.name),ph:p.phases||p.stages||[]}))}
 function needs(){
   const N={},next=S.all!==true;
   const add=(id,q,src)=>{const n=N[id]||(N[id]={id,need:0,src:[]});n.need+=q;if(!n.src.includes(src))n.src.push(src)};
@@ -129,8 +130,7 @@ function needs(){
     const ls=(m.levels||[]).filter(l=>l.level>cur).sort((a,b)=>a.level-b.level);
     (next?ls.slice(0,1):ls).forEach(l=>(l.requirementItemIds||[]).forEach(r=>add(r.itemId,r.quantity,L(m.name)+" niv. "+l.level)));
   });
-  const G=D.up.length&&D.up[0].requirements?[{name:"",ph:D.up}]:D.up.map(p=>({name:L(p.name),ph:p.phases||p.stages||[]}));
-  if(S.noP!==true)G.forEach(g=>{
+  groups().filter(g=>!(S.hp||[]).includes(g.key)).forEach(g=>{
     const open=g.ph.filter(f=>!f.completed);
     (next?open.slice(0,1):open).forEach(f=>(f.requirements||[]).forEach(r=>{
       const m=(r.required||0)-(r.submitted||0);
@@ -168,19 +168,19 @@ function render(){
   }else cfg(v);
 }
 function cfg(v){
-  v.innerHTML=`<div class="sub" style="margin-bottom:8px">Version 3</div><div class="help"><b>Deux clés sont nécessaires</b> (voir la doc de l’API) :<br>1. <b>Clé de l’appli</b> (arc_k1_…) : à créer sur arctracker.io/developers/apps.<br>2. <b>Ta clé personnelle</b> (arc_u1_…) : Réglages du site &gt; Accès développeur, avec les droits stash, quêtes, atelier et projets.</div>
+  v.innerHTML=`<div class="sub" style="margin-bottom:8px">Version 4</div><div class="help"><b>Deux clés sont nécessaires</b> (voir la doc de l’API) :<br>1. <b>Clé de l’appli</b> (arc_k1_…) : à créer sur arctracker.io/developers/apps.<br>2. <b>Ta clé personnelle</b> (arc_u1_…) : Réglages du site &gt; Accès développeur, avec les droits stash, quêtes, atelier et projets.</div>
   <div class="f"><span>Clé de l’appli</span><input id="ak" type="password" autocomplete="off" value="${S.appKey||""}"></div>
   <div class="f"><span>Ta clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}"></div>
   <div class="f"><span>Langue</span><select id="lg"><option value="fr">Français</option><option value="en">English</option></select></div>
   <label class="t"><input type="checkbox" id="nx" ${S.all?"":"checked"}>Prochain niveau seulement (atelier, projets)</label>
   <label class="t"><input type="checkbox" id="hd" ${S.hide===false?"":"checked"}>Masquer les objets déjà complets</label>
-  <label class="t"><input type="checkbox" id="sp" ${S.noP?"":"checked"}>Afficher les objets des projets (expédition…)</label>
+  <div class="sub" style="margin-top:10px">Projets à afficher</div>${groups().map(g=>`<label class="t"><input type="checkbox" class="pj" data-k="${g.key}" ${(S.hp||[]).includes(g.key)?"":"checked"}>${g.key}</label>`).join("")||"<div class='sub'>Appuie d’abord sur Actualiser pour voir tes projets.</div>"}
   <label class="t"><input type="checkbox" id="sh" ${S.noH?"":"checked"}>Afficher les objets de l’atelier</label>
   <div class="bar"><button class="p" id="sv">Enregistrer et actualiser</button><button id="dm">${S.demo?"Quitter la démo":"Mode démo"}</button></div>
   <details><summary>Données brutes (pour vérifier)</summary>${Object.entries(D.raw).map(([k,x])=>`<div class="sub">${k}</div><pre></pre>`).join("")||"<div class='sub'>Rien pour l’instant.</div>"}</details>`;
   $("#lg").value=S.lang||"fr";
   document.querySelectorAll("pre").forEach((p,i)=>p.textContent=Object.values(D.raw)[i]);
-  $("#sv").onclick=()=>{S.appKey=$("#ak").value.trim();S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.all=!$("#nx").checked;S.hide=$("#hd").checked;S.noP=!$("#sp").checked;S.noH=!$("#sh").checked;S.demo=false;save();tab("need");sync()};
+  $("#sv").onclick=()=>{S.appKey=$("#ak").value.trim();S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.all=!$("#nx").checked;S.hide=$("#hd").checked;{const pj=[...document.querySelectorAll(".pj")];if(pj.length)S.hp=pj.filter(c=>!c.checked).map(c=>c.dataset.k)}S.noH=!$("#sh").checked;S.demo=false;save();tab("need");sync()};
   $("#dm").onclick=()=>{S.demo=!S.demo;save();tab("need");sync()};
 }
 function save(){localStorage.setItem("rp_cfg",JSON.stringify(S))}
