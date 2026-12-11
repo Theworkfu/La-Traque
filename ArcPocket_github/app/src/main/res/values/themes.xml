@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.RaidPocket" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#0E1820</item>
+        <item name="android:statusBarColor">#0E1820</item>
+        <item name="android:navigationBarColor">#16242E</item>
+    </style>
+</resources>
