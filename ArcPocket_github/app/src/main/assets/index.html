@@ -26,6 +26,9 @@ nav button.on{color:var(--ok);box-shadow:inset 0 3px 0 var(--ok)}
 .bar{display:flex;gap:8px;margin-bottom:10px}
 input,select{font:inherit;color:var(--tx);background:var(--pan);border:1px solid #2c4252;border-radius:var(--r);padding:9px 10px;width:100%}
 .row{background:var(--pan);border-radius:var(--r);padding:10px 12px;margin-bottom:8px;border-left:5px solid var(--rc,#6b7b85)}
+.row{display:flex;gap:10px;align-items:center}
+.bd{flex:1;min-width:0}
+.ic{width:50px;height:50px;object-fit:contain;flex:none;background:#0b141a;border-radius:8px}
 .row.done{opacity:.55}
 .top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
 .nm{font-weight:700}
@@ -121,13 +124,13 @@ async function sync(){
 function needs(){
   const N={},next=S.all!==true;
   const add=(id,q,src)=>{const n=N[id]||(N[id]={id,need:0,src:[]});n.need+=q;if(!n.src.includes(src))n.src.push(src)};
-  D.hid.forEach(m=>{
+  if(S.noH!==true)D.hid.forEach(m=>{
     const cur=D.uh[m.id]??0;
     const ls=(m.levels||[]).filter(l=>l.level>cur).sort((a,b)=>a.level-b.level);
     (next?ls.slice(0,1):ls).forEach(l=>(l.requirementItemIds||[]).forEach(r=>add(r.itemId,r.quantity,L(m.name)+" niv. "+l.level)));
   });
   const G=D.up.length&&D.up[0].requirements?[{name:"",ph:D.up}]:D.up.map(p=>({name:L(p.name),ph:p.phases||p.stages||[]}));
-  G.forEach(g=>{
+  if(S.noP!==true)G.forEach(g=>{
     const open=g.ph.filter(f=>!f.completed);
     (next?open.slice(0,1):open).forEach(f=>(f.requirements||[]).forEach(r=>{
       const m=(r.required||0)-(r.submitted||0);
@@ -136,6 +139,11 @@ function needs(){
   });
   return Object.values(N).map(n=>({...n,have:D.stash[n.id]||0,miss:Math.max(0,n.need-(D.stash[n.id]||0))}));
 }
+function img(it,id){
+  const f=it&&typeof it.imageFilename=="string"&&it.imageFilename.startsWith("http")?it.imageFilename:"https://cdn.arctracker.io/items/v2/"+id+".png";
+  return[f,"https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/"+id+".png"];
+}
+function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
 const RC={Common:"#8a979f",Uncommon:"#5fbf6a",Rare:"#4aa3ff",Epic:"#b070ff",Legendary:"#f0b04a"};
 
 /* --- Affichage --- */
@@ -151,26 +159,28 @@ function render(){
     v.innerHTML=`<div class="bar"><input id="q" type="search" placeholder="Chercher un objet" value="${Q}"></div>`+
       (a.length?`<div class="sum">${a.length} objets à trouver · ${tot} pièces manquantes</div>`+a.map(n=>{
         const it=D.items[n.id]||{},p=Math.min(100,Math.round(n.have/n.need*100));
-        return `<div class="row ${n.miss?"":"done"}" style="--rc:${RC[it.rarity]||""}"><div class="top"><span class="nm">${L(it.name)||D.sn[n.id]||n.id}</span><span class="qty">${n.have} / ${n.need}</span></div><div class="pg"><i style="width:${p}%"></i></div><div class="sub">${n.miss?"Il en manque "+n.miss+" · ":"Complet · "}${n.src.join(", ")}</div></div>`}).join("")
+        return `<div class="row ${n.miss?"":"done"}" style="--rc:${RC[it.rarity]||""}"><img class="ic" alt="" src="${img(it,n.id)[0]}" data-f="${img(it,n.id)[1]}" onerror="ie(this)"><div class="bd"><div class="top"><span class="nm">${L(it.name)||D.sn[n.id]||n.id}</span><span class="qty">${n.have} / ${n.need}</span></div><div class="pg"><i style="width:${p}%"></i></div><div class="sub">${n.miss?"Il en manque "+n.miss+" · ":"Complet · "}${n.src.join(", ")}</div></div></div>`}).join("")
       :`<div class="empty">${D.ok?"Rien à ramasser pour l’instant.":"Aucune donnée. Appuie sur Actualiser."}</div>`);
     const q=$("#q");q&&q.addEventListener("input",e=>{Q=e.target.value.toLowerCase();render();const x=$("#q");x.focus();x.setSelectionRange(99,99)});
   }else if(T=="q"){
     const a=D.uq.filter(q=>!q.completed).sort((x,y)=>(x.trader||"").localeCompare(y.trader||""));
-    v.innerHTML=a.length?`<div class="sum">${a.length} quêtes en cours</div>`+a.map(q=>`<div class="row"><div class="nm">${L(q.name)}</div><div class="sub">${q.trader||""}</div></div>`).join(""):`<div class="empty">Aucune quête en cours trouvée.</div>`;
+    v.innerHTML=a.length?`<div class="sum">${a.length} quêtes en cours</div>`+a.map(q=>`<div class="row"><div class="bd"><div class="nm">${L(q.name)}</div><div class="sub">${q.trader||""}</div></div></div>`).join(""):`<div class="empty">Aucune quête en cours trouvée.</div>`;
   }else cfg(v);
 }
 function cfg(v){
-  v.innerHTML=`<div class="sub" style="margin-bottom:8px">Version 2</div><div class="help"><b>Deux clés sont nécessaires</b> (voir la doc de l’API) :<br>1. <b>Clé de l’appli</b> (arc_k1_…) : à créer sur arctracker.io/developers/apps.<br>2. <b>Ta clé personnelle</b> (arc_u1_…) : Réglages du site &gt; Accès développeur, avec les droits stash, quêtes, atelier et projets.</div>
+  v.innerHTML=`<div class="sub" style="margin-bottom:8px">Version 3</div><div class="help"><b>Deux clés sont nécessaires</b> (voir la doc de l’API) :<br>1. <b>Clé de l’appli</b> (arc_k1_…) : à créer sur arctracker.io/developers/apps.<br>2. <b>Ta clé personnelle</b> (arc_u1_…) : Réglages du site &gt; Accès développeur, avec les droits stash, quêtes, atelier et projets.</div>
   <div class="f"><span>Clé de l’appli</span><input id="ak" type="password" autocomplete="off" value="${S.appKey||""}"></div>
   <div class="f"><span>Ta clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}"></div>
   <div class="f"><span>Langue</span><select id="lg"><option value="fr">Français</option><option value="en">English</option></select></div>
   <label class="t"><input type="checkbox" id="nx" ${S.all?"":"checked"}>Prochain niveau seulement (atelier, projets)</label>
   <label class="t"><input type="checkbox" id="hd" ${S.hide===false?"":"checked"}>Masquer les objets déjà complets</label>
+  <label class="t"><input type="checkbox" id="sp" ${S.noP?"":"checked"}>Afficher les objets des projets (expédition…)</label>
+  <label class="t"><input type="checkbox" id="sh" ${S.noH?"":"checked"}>Afficher les objets de l’atelier</label>
   <div class="bar"><button class="p" id="sv">Enregistrer et actualiser</button><button id="dm">${S.demo?"Quitter la démo":"Mode démo"}</button></div>
   <details><summary>Données brutes (pour vérifier)</summary>${Object.entries(D.raw).map(([k,x])=>`<div class="sub">${k}</div><pre></pre>`).join("")||"<div class='sub'>Rien pour l’instant.</div>"}</details>`;
   $("#lg").value=S.lang||"fr";
   document.querySelectorAll("pre").forEach((p,i)=>p.textContent=Object.values(D.raw)[i]);
-  $("#sv").onclick=()=>{S.appKey=$("#ak").value.trim();S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.all=!$("#nx").checked;S.hide=$("#hd").checked;S.demo=false;save();tab("need");sync()};
+  $("#sv").onclick=()=>{S.appKey=$("#ak").value.trim();S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.all=!$("#nx").checked;S.hide=$("#hd").checked;S.noP=!$("#sp").checked;S.noH=!$("#sh").checked;S.demo=false;save();tab("need");sync()};
   $("#dm").onclick=()=>{S.demo=!S.demo;save();tab("need");sync()};
 }
 function save(){localStorage.setItem("rp_cfg",JSON.stringify(S))}
