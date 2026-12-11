@@ -64,10 +64,38 @@ let T="need",Q="";
 
 /* --- Réseau : dans l'APK, une passerelle native (NativeHttp) contourne les blocages CORS --- */
 const pend={};let nid=0;
-window.__native=(id,st,b)=>{pend[id]({status:st,body:b});delete pend[id]};
-function http(url,h){
-  if(window.NativeHttp)return new Promise(r=>{const id=++nid;pend[id]=r;NativeHttp.get(id,url,JSON.stringify(h||{}))});
-  return fetch(url,{headers:h}).then(async r=>({status:r.status,body:await r.text()}));
+window.__native=(id,st,b,h)=>{pend[id]({status:st,body:b,headers:h||{}});delete pend[id]};
+function http(url,h,m,b){
+  if(window.NativeHttp)return new Promise(r=>{const id=++nid;pend[id]=r;m&&m!="GET"?NativeHttp.req(id,m,url,JSON.stringify(h||{}),b||""):NativeHttp.get(id,url,JSON.stringify(h||{}))});
+  return fetch(url,{method:m||"GET",headers:h,body:b}).then(async r=>({status:r.status,body:await r.text(),headers:{"mcp-session-id":r.headers.get("mcp-session-id")}}));
+}
+/* --- Test de la connexion « assistant IA » d'ArcTracker (MCP) : liste les outils et essaie ceux qui lisent la progression --- */
+async function mcp(){
+  const o=$("#mo"),say=t=>{o.textContent+=t+"\n"};
+  o.textContent="";
+  if(!S.userKey)return say("Ajoute d’abord ta clé personnelle.");
+  const U="https://mcp.arctracker.io/mcp";let sid="";
+  const post=async b=>{
+    const h={"Content-Type":"application/json","Accept":"application/json, text/event-stream","Authorization":"Bearer "+S.userKey};
+    if(sid)h["Mcp-Session-Id"]=sid;
+    const r=await http(U,h,"POST",JSON.stringify(b));
+    if(r.headers&&r.headers["mcp-session-id"])sid=r.headers["mcp-session-id"];
+    return r;
+  };
+  const parse=t=>{const m=t.match(/^data:\s*(\{.*\})\s*$/m);try{return JSON.parse(m?m[1]:t)}catch(e){return null}};
+  try{
+    let r=await post({jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"raid-pocket",version:"1"}}});
+    say("Connexion : "+r.status);
+    if(r.status!=200)return say(r.body.slice(0,400));
+    await post({jsonrpc:"2.0",method:"notifications/initialized"});
+    r=await post({jsonrpc:"2.0",id:2,method:"tools/list"});
+    const j=parse(r.body),T=(j&&j.result&&j.result.tools)||[];
+    say(T.length+" outils :");
+    T.forEach(t=>say("• "+t.name+"("+Object.keys((t.inputSchema&&t.inputSchema.properties)||{}).join(",")+")"));
+    const ok=T.filter(t=>/need|research|remain|todo|progress/i.test(t.name)&&!/update|save|set|mark|write|add|delete|remove|reset/i.test(t.name)&&!(t.inputSchema&&t.inputSchema.required&&t.inputSchema.required.length)).slice(0,3);
+    let k=3;
+    for(const t of ok){r=await post({jsonrpc:"2.0",id:++k,method:"tools/call",params:{name:t.name,arguments:{}}});say("\n== "+t.name+" ("+r.status+")\n"+r.body.slice(0,2500))}
+  }catch(e){say("Erreur : "+(e.message||e))}
 }
 
 /* --- Aides de lecture tolérantes (la forme exacte des réponses sera confirmée avec tes vraies données) --- */
@@ -125,12 +153,12 @@ function groups(){return D.up.length&&D.up[0].requirements?[{key:"Projets",name:
 function needs(){
   const N={},next=S.all!==true;
   const add=(id,q,src)=>{const n=N[id]||(N[id]={id,need:0,src:[]});n.need+=q;if(!n.src.includes(src))n.src.push(src)};
-  if(S.noH!==true)D.hid.forEach(m=>{
+  D.hid.forEach(m=>{
     const cur=D.uh[m.id]??0;
     const ls=(m.levels||[]).filter(l=>l.level>cur).sort((a,b)=>a.level-b.level);
     (next?ls.slice(0,1):ls).forEach(l=>(l.requirementItemIds||[]).forEach(r=>add(r.itemId,r.quantity,L(m.name)+" niv. "+l.level)));
   });
-  groups().filter(g=>!(S.hp||[]).includes(g.key)).forEach(g=>{
+  groups().forEach(g=>{
     const open=g.ph.filter(f=>!f.completed);
     (next?open.slice(0,1):open).forEach(f=>(f.requirements||[]).forEach(r=>{
       const m=(r.required||0)-(r.submitted||0);
@@ -168,19 +196,19 @@ function render(){
   }else cfg(v);
 }
 function cfg(v){
-  v.innerHTML=`<div class="sub" style="margin-bottom:8px">Version 4</div><div class="help"><b>Deux clés sont nécessaires</b> (voir la doc de l’API) :<br>1. <b>Clé de l’appli</b> (arc_k1_…) : à créer sur arctracker.io/developers/apps.<br>2. <b>Ta clé personnelle</b> (arc_u1_…) : Réglages du site &gt; Accès développeur, avec les droits stash, quêtes, atelier et projets.</div>
+  v.innerHTML=`<div class="sub" style="margin-bottom:8px">Version 6</div><div class="help"><b>Deux clés sont nécessaires</b> (voir la doc de l’API) :<br>1. <b>Clé de l’appli</b> (arc_k1_…) : à créer sur arctracker.io/developers/apps.<br>2. <b>Ta clé personnelle</b> (arc_u1_…) : Réglages du site &gt; Accès développeur, avec les droits stash, quêtes, atelier et projets.</div>
   <div class="f"><span>Clé de l’appli</span><input id="ak" type="password" autocomplete="off" value="${S.appKey||""}"></div>
   <div class="f"><span>Ta clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}"></div>
   <div class="f"><span>Langue</span><select id="lg"><option value="fr">Français</option><option value="en">English</option></select></div>
   <label class="t"><input type="checkbox" id="nx" ${S.all?"":"checked"}>Prochain niveau seulement (atelier, projets)</label>
   <label class="t"><input type="checkbox" id="hd" ${S.hide===false?"":"checked"}>Masquer les objets déjà complets</label>
-  <div class="sub" style="margin-top:10px">Projets à afficher</div>${groups().map(g=>`<label class="t"><input type="checkbox" class="pj" data-k="${g.key}" ${(S.hp||[]).includes(g.key)?"":"checked"}>${g.key}</label>`).join("")||"<div class='sub'>Appuie d’abord sur Actualiser pour voir tes projets.</div>"}
-  <label class="t"><input type="checkbox" id="sh" ${S.noH?"":"checked"}>Afficher les objets de l’atelier</label>
   <div class="bar"><button class="p" id="sv">Enregistrer et actualiser</button><button id="dm">${S.demo?"Quitter la démo":"Mode démo"}</button></div>
-  <details><summary>Données brutes (pour vérifier)</summary>${Object.entries(D.raw).map(([k,x])=>`<div class="sub">${k}</div><pre></pre>`).join("")||"<div class='sub'>Rien pour l’instant.</div>"}</details>`;
+  <details open><summary>Assistant IA : test (recherche)</summary><div class="help">Lit la liste des outils de l’assistant IA d’ArcTracker, avec ta clé personnelle. Lecture seule : rien n’est modifié.</div><button id="mt">Lancer le test</button><pre id="mo" style="max-height:340px"></pre></details>
+  <details><summary>Données brutes (pour vérifier)</summary>${Object.entries(D.raw).map(([k,x])=>`<div class="sub">${k}</div><pre class="rw"></pre>`).join("")||"<div class='sub'>Rien pour l’instant.</div>"}</details>`;
   $("#lg").value=S.lang||"fr";
-  document.querySelectorAll("pre").forEach((p,i)=>p.textContent=Object.values(D.raw)[i]);
-  $("#sv").onclick=()=>{S.appKey=$("#ak").value.trim();S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.all=!$("#nx").checked;S.hide=$("#hd").checked;{const pj=[...document.querySelectorAll(".pj")];if(pj.length)S.hp=pj.filter(c=>!c.checked).map(c=>c.dataset.k)}S.noH=!$("#sh").checked;S.demo=false;save();tab("need");sync()};
+  document.querySelectorAll("pre.rw").forEach((p,i)=>p.textContent=Object.values(D.raw)[i]);
+  $("#sv").onclick=()=>{S.appKey=$("#ak").value.trim();S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.all=!$("#nx").checked;S.hide=$("#hd").checked;S.demo=false;save();tab("need");sync()};
+  $("#mt").onclick=mcp;
   $("#dm").onclick=()=>{S.demo=!S.demo;save();tab("need");sync()};
 }
 function save(){localStorage.setItem("rp_cfg",JSON.stringify(S))}
