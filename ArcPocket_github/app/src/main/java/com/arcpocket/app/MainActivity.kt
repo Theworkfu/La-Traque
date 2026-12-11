@@ -29,17 +29,28 @@ class MainActivity : AppCompatActivity() {
     // Relais réseau : fait les appels vers arctracker.io côté Android (pas de blocage CORS)
     inner class Bridge {
         @JavascriptInterface
-        fun get(id: Int, url: String, headers: String) {
+        fun get(id: Int, url: String, headers: String) = req(id, "GET", url, headers, "")
+
+        @JavascriptInterface
+        fun req(id: Int, method: String, url: String, headers: String, payload: String) {
             thread {
                 var status = 0
                 var body = ""
+                var hdr = "{}"
                 try {
                     val c = URL(url).openConnection() as HttpURLConnection
+                    c.requestMethod = method
                     c.connectTimeout = 15000
                     c.readTimeout = 30000
                     val h = JSONObject(headers)
                     h.keys().forEach { c.setRequestProperty(it, h.getString(it)) }
+                    if (method == "POST") {
+                        c.doOutput = true
+                        c.outputStream.use { it.write(payload.toByteArray()) }
+                    }
                     status = c.responseCode
+                    val sid = c.getHeaderField("Mcp-Session-Id")
+                    if (sid != null) hdr = JSONObject().put("mcp-session-id", sid).toString()
                     val s = if (status in 200..299) c.inputStream else c.errorStream
                     body = s?.bufferedReader()?.readText() ?: ""
                 } catch (e: Exception) {
@@ -47,7 +58,7 @@ class MainActivity : AppCompatActivity() {
                     body = e.toString()
                 }
                 runOnUiThread {
-                    web.evaluateJavascript("window.__native($id,$status,${JSONObject.quote(body)})", null)
+                    web.evaluateJavascript("window.__native($id,$status,${JSONObject.quote(body)},$hdr)", null)
                 }
             }
         }
