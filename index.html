@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1820">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Raid Pocket</title>
+<style>
+:root{--bg:#0e1820;--pan:#16242e;--pan2:#1e303c;--tx:#e8e3d4;--mut:#8fa1ab;--ok:#5ed0c0;--ko:#f0b04a;--err:#ff7a6b;--r:10px}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--tx);font:16px/1.35 Bahnschrift,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;max-width:520px;margin:auto}
+header{display:flex;align-items:center;gap:10px;padding:12px 14px 8px;padding-top:max(12px,env(safe-area-inset-top))}
+h1{font-size:20px;flex:1;letter-spacing:.3px}
+#st{font-size:12px;color:var(--mut);padding:0 14px 6px;min-height:18px}
+#st.e{color:var(--err)}
+button{font:inherit;color:var(--tx);background:var(--pan2);border:1px solid #2c4252;border-radius:var(--r);padding:8px 12px}
+button.p{background:var(--ok);color:#06231f;border-color:var(--ok);font-weight:700}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ok)}
+main{flex:1;overflow:auto;padding:0 14px 14px}
+nav{display:flex;border-top:1px solid #243845;background:var(--pan);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0;background:none;padding:14px 4px;color:var(--mut)}
+nav button.on{color:var(--ok);box-shadow:inset 0 3px 0 var(--ok)}
+.bar{display:flex;gap:8px;margin-bottom:10px}
+input,select{font:inherit;color:var(--tx);background:var(--pan);border:1px solid #2c4252;border-radius:var(--r);padding:9px 10px;width:100%}
+.row{background:var(--pan);border-radius:var(--r);padding:10px 12px;margin-bottom:8px;border-left:5px solid var(--rc,#6b7b85)}
+.row.done{opacity:.55}
+.top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.nm{font-weight:700}
+.qty{font-variant-numeric:tabular-nums;font-size:18px;font-weight:700;color:var(--ko);white-space:nowrap}
+.done .qty{color:var(--ok)}
+.pg{height:5px;background:#0b141a;border-radius:3px;margin:7px 0 5px;overflow:hidden}
+.pg i{display:block;height:100%;background:var(--ok)}
+.sub{font-size:12.5px;color:var(--mut)}
+.sum{color:var(--mut);font-size:13px;margin:2px 0 10px}
+label.t{display:flex;gap:8px;align-items:center;margin:10px 0;color:var(--mut)}
+label.t input{width:auto}
+.f{margin-bottom:12px}.f span{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+.help{background:var(--pan);border-radius:var(--r);padding:10px 12px;font-size:13.5px;color:var(--mut);margin-bottom:12px}
+.help b{color:var(--tx)}
+pre{white-space:pre-wrap;word-break:break-all;font-size:11px;background:#0b141a;padding:8px;border-radius:8px;max-height:160px;overflow:auto;margin:6px 0}
+details{margin-top:14px}summary{color:var(--mut)}
+.empty{text-align:center;color:var(--mut);padding:40px 10px}
+@media(prefers-reduced-motion:no-preference){.pg i{transition:width .4s}}
+</style>
+</head>
+<body>
+<header><h1>Raid Pocket</h1><button class="p" id="sync">Actualiser</button></header>
+<div id="st"></div>
+<main id="v"></main>
+<nav id="nav"><button data-t="need" class="on">À ramasser</button><button data-t="q">Quêtes</button><button data-t="cfg">Réglages</button></nav>
+
+<script>
+const BASE="https://arctracker.io";
+const $=s=>document.querySelector(s);
+let S=JSON.parse(localStorage.getItem("rp_cfg")||"{}");
+let D={items:{},hid:[],proj:[],quests:[],stash:{},uh:{},up:{},uq:[],raw:{}};
+let T="need",Q="";
+
+/* --- Réseau : dans l'APK, une passerelle native (NativeHttp) contourne les blocages CORS --- */
+const pend={};let nid=0;
+window.__native=(id,st,b)=>{pend[id]({status:st,body:b});delete pend[id]};
+function http(url,h){
+  if(window.NativeHttp)return new Promise(r=>{const id=++nid;pend[id]=r;NativeHttp.get(id,url,JSON.stringify(h||{}))});
+  return fetch(url,{headers:h}).then(async r=>({status:r.status,body:await r.text()}));
+}
+
+/* --- Aides de lecture tolérantes (la forme exacte des réponses sera confirmée avec tes vraies données) --- */
+function arr(x){
+  if(Array.isArray(x))return x;
+  if(x&&typeof x=="object"){
+    for(const k of ["data","items","modules","projects","quests"])if(x[k]!=null){const r=arr(x[k]);if(r.length)return r}
+    for(const v of Object.values(x))if(Array.isArray(v))return v;
+  }
+  return[];
+}
+const L=o=>o&&typeof o=="object"?(o[S.lang||"fr"]||o.en||Object.values(o)[0]||""):(o||"");
+const num=v=>Array.isArray(v)?v.length:(typeof v=="number"?v:0);
+const iid=i=>i.itemId||i.id||(i.item&&i.item.id);
+
+/* --- Synchronisation --- */
+function status(t,e){const s=$("#st");s.textContent=t;s.className=e?"e":""}
+async function pub(p){
+  try{const c=localStorage.getItem("rp_c"+p);if(c)return JSON.parse(c)}catch(e){}
+  const r=await http(BASE+p,{});
+  D.raw[p]=r.body.slice(0,1500);
+  if(r.status!=200)throw{status:r.status,p};
+  const j=JSON.parse(r.body);
+  try{localStorage.setItem("rp_c"+p,JSON.stringify(j))}catch(e){}
+  return j;
+}
+async function sync(){
+  status("Synchronisation…");
+  try{
+    let raw;
+    if(S.demo)raw=demo();
+    else{
+      if(!S.appKey||!S.userKey){tab("cfg");return status("Ajoute tes deux clés dans Réglages.",1)}
+      const h={"X-App-Key":S.appKey,"Authorization":"Bearer "+S.userKey},lc="locale="+(S.lang||"fr");
+      const usr=async p=>{const r=await http(BASE+p,h);D.raw[p]=r.body.slice(0,1500);if(r.status!=200)throw{status:r.status,p};return JSON.parse(r.body)};
+      const [it,hi,pr,qu]=await Promise.all(["/api/items","/api/hideout","/api/projects","/api/quests"].map(pub));
+      const [st,uh,up,uq]=await Promise.all(["/api/v2/user/stash?per_page=500&"+lc,"/api/v2/user/hideout?"+lc,"/api/v2/user/projects?"+lc,"/api/v2/user/quests?filter=incomplete&"+lc].map(usr));
+      raw={it,hi,pr,qu,st,uh,up,uq};
+    }
+    D.items={};arr(raw.it).forEach(i=>D.items[i.id]=i);
+    D.hid=arr(raw.hi);D.proj=arr(raw.pr);D.quests=arr(raw.qu);
+    D.stash={};arr(raw.st).forEach(i=>{const id=iid(i);if(id)D.stash[id]=(D.stash[id]||0)+(i.quantity??1)});
+    D.uh={};arr(raw.uh).forEach(m=>D.uh[m.id||m.moduleId||m.slug]=m.level??m.currentLevel??m.unlockedLevel??0);
+    D.up={};arr(raw.up).forEach(p=>D.up[p.id||p.projectId]=num(p.completedPhases??p.currentPhase??p.phase));
+    D.uq=arr(raw.uq).map(q=>q.questId||q.id||(q.quest&&q.quest.id)||q);
+    status("À jour · "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+(S.demo?" (démo)":""));
+  }catch(e){
+    const m={401:"Clé refusée : vérifie la clé de l’appli et ta clé personnelle.",403:"Droits insuffisants : ta clé personnelle doit autoriser stash, quêtes, atelier et projets.",404:"Pas de données pour ce compte.",429:"Trop de requêtes : réessaie dans quelques minutes."}[e.status];
+    status(m||("Échec de la synchronisation ("+(e.status||e.message||"réseau")+"). Voir Réglages > Données brutes."),1);
+  }
+  render();
+}
+
+/* --- Calcul des objets à ramasser --- */
+function needs(){
+  const N={},next=S.all!==true;
+  const add=(id,q,src)=>{const n=N[id]||(N[id]={id,need:0,src:[]});n.need+=q;n.src.push(src)};
+  D.hid.forEach(m=>{
+    const cur=D.uh[m.id]??0;
+    const ls=(m.levels||[]).filter(l=>l.level>cur).sort((a,b)=>a.level-b.level);
+    (next?ls.slice(0,1):ls).forEach(l=>(l.requirementItemIds||[]).forEach(r=>add(r.itemId,r.quantity,L(m.name)+" niv. "+l.level)));
+  });
+  D.proj.forEach(p=>{
+    const cur=D.up[p.id]??0,ph=(p.phases||[]).slice(cur);
+    (next?ph.slice(0,1):ph).forEach((f,i)=>(f.requirementItemIds||[]).forEach(r=>add(r.itemId,r.quantity,L(p.name)+" phase "+(cur+i+1))));
+  });
+  return Object.values(N).map(n=>({...n,have:D.stash[n.id]||0,miss:Math.max(0,n.need-(D.stash[n.id]||0))}));
+}
+const RC={Common:"#8a979f",Uncommon:"#5fbf6a",Rare:"#4aa3ff",Epic:"#b070ff",Legendary:"#f0b04a"};
+
+/* --- Affichage --- */
+function render(){
+  const v=$("#v");
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t==T));
+  if(T=="need"){
+    let a=needs();
+    const tot=a.reduce((s,n)=>s+n.miss,0);
+    if(S.hide!==false)a=a.filter(n=>n.miss>0);
+    if(Q)a=a.filter(n=>L((D.items[n.id]||{}).name||n.id).toLowerCase().includes(Q));
+    a.sort((x,y)=>y.miss-x.miss);
+    v.innerHTML=`<div class="bar"><input id="q" type="search" placeholder="Chercher un objet" value="${Q}"></div>`+
+      (a.length?`<div class="sum">${a.length} objets à trouver · ${tot} pièces manquantes</div>`+a.map(n=>{
+        const it=D.items[n.id]||{},p=Math.min(100,Math.round(n.have/n.need*100));
+        return `<div class="row ${n.miss?"":"done"}" style="--rc:${RC[it.rarity]||""}"><div class="top"><span class="nm">${L(it.name)||n.id}</span><span class="qty">${n.have} / ${n.need}</span></div><div class="pg"><i style="width:${p}%"></i></div><div class="sub">${n.miss?"Il en manque "+n.miss+" · ":"Complet · "}${n.src.join(", ")}</div></div>`}).join("")
+      :`<div class="empty">${D.hid.length?"Rien à ramasser pour l’instant.":"Aucune donnée. Appuie sur Actualiser."}</div>`);
+    const q=$("#q");q&&q.addEventListener("input",e=>{Q=e.target.value.toLowerCase();render();const x=$("#q");x.focus();x.setSelectionRange(99,99)});
+  }else if(T=="q"){
+    const a=D.quests.filter(q=>D.uq.includes(q.id));
+    v.innerHTML=a.length?`<div class="sum">${a.length} quêtes en cours</div>`+a.map(q=>`<div class="row"><div class="nm">${L(q.name)}</div><div class="sub">${q.trader||""}${q.objectives?" · "+(q.objectives.map(L).join(" / ")).slice(0,140):""}</div></div>`).join(""):`<div class="empty">Aucune quête en cours trouvée.</div>`;
+  }else cfg(v);
+}
+function cfg(v){
+  v.innerHTML=`<div class="sub" style="margin-bottom:8px">Version 1</div><div class="help"><b>Deux clés sont nécessaires</b> (voir la doc de l’API) :<br>1. <b>Clé de l’appli</b> (arc_k1_…) : à créer sur arctracker.io/developers/apps.<br>2. <b>Ta clé personnelle</b> (arc_u1_…) : Réglages du site &gt; Accès développeur, avec les droits stash, quêtes, atelier et projets.</div>
+  <div class="f"><span>Clé de l’appli</span><input id="ak" type="password" autocomplete="off" value="${S.appKey||""}"></div>
+  <div class="f"><span>Ta clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}"></div>
+  <div class="f"><span>Langue</span><select id="lg"><option value="fr">Français</option><option value="en">English</option></select></div>
+  <label class="t"><input type="checkbox" id="nx" ${S.all?"":"checked"}>Prochain niveau seulement (atelier, projets)</label>
+  <label class="t"><input type="checkbox" id="hd" ${S.hide===false?"":"checked"}>Masquer les objets déjà complets</label>
+  <div class="bar"><button class="p" id="sv">Enregistrer et actualiser</button><button id="dm">${S.demo?"Quitter la démo":"Mode démo"}</button></div>
+  <details><summary>Données brutes (pour vérifier)</summary>${Object.entries(D.raw).map(([k,x])=>`<div class="sub">${k}</div><pre></pre>`).join("")||"<div class='sub'>Rien pour l’instant.</div>"}</details>`;
+  $("#lg").value=S.lang||"fr";
+  document.querySelectorAll("pre").forEach((p,i)=>p.textContent=Object.values(D.raw)[i]);
+  $("#sv").onclick=()=>{S.appKey=$("#ak").value.trim();S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.all=!$("#nx").checked;S.hide=$("#hd").checked;S.demo=false;save();tab("need");sync()};
+  $("#dm").onclick=()=>{S.demo=!S.demo;save();tab("need");sync()};
+}
+function save(){localStorage.setItem("rp_cfg",JSON.stringify(S))}
+function tab(t){T=t;render()}
+
+/* --- Données de démonstration (même forme que celle supposée de l’API) --- */
+function demo(){
+  const n=(fr,en)=>({fr,en});
+  return{
+    it:[{id:"metal_parts",name:n("Pièces métalliques","Metal Parts"),rarity:"Common"},{id:"steel_spring",name:n("Ressort en acier","Steel Spring"),rarity:"Uncommon"},{id:"duct_tape",name:n("Ruban adhésif","Duct Tape"),rarity:"Common"},{id:"battery",name:n("Batterie","Battery"),rarity:"Rare"},{id:"wires",name:n("Fils électriques","Wires"),rarity:"Uncommon"}],
+    hi:[{id:"workbench",name:n("Établi","Workbench"),levels:[{level:1,requirementItemIds:[]},{level:2,requirementItemIds:[{itemId:"metal_parts",quantity:20},{itemId:"duct_tape",quantity:5}]},{level:3,requirementItemIds:[{itemId:"steel_spring",quantity:8}]}]},{id:"medbay",name:n("Infirmerie","Med Station"),levels:[{level:1,requirementItemIds:[]},{level:2,requirementItemIds:[{itemId:"wires",quantity:6},{itemId:"battery",quantity:2}]}]}],
+    pr:[],qu:[{id:"a_bad_feeling",name:n("Un mauvais pressentiment","A Bad Feeling"),trader:"Celeste",objectives:[n("Trouver et fouiller une Sonde ARC","Find and search any ARC Probe")]}],
+    st:{items:[{itemId:"metal_parts",quantity:12},{itemId:"duct_tape",quantity:5},{itemId:"wires",quantity:2}]},
+    uh:{modules:[{id:"workbench",level:1},{id:"medbay",level:1}]},up:{projects:[]},uq:{quests:[{questId:"a_bad_feeling"}]}
+  };
+}
+$("#sync").onclick=sync;
+$("#nav").onclick=e=>{const t=e.target.dataset.t;if(t)tab(t)};
+if(!S.appKey&&S.demo===undefined){S.demo=true}
+sync();
+</script>
+</body>
+</html>
