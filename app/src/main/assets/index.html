@@ -13,15 +13,22 @@ body{background:var(--bg);color:var(--tx);font:16px/1.35 Bahnschrift,"Segoe UI",
 header{display:flex;align-items:center;gap:8px;padding:12px 14px 6px}
 h1{font-size:20px;flex:1}
 button{font:inherit;color:var(--tx);background:var(--pan2);border:1px solid var(--bd);border-radius:10px;padding:8px 12px}
+button:disabled{opacity:.75}
 button.p{background:var(--ok);color:#06231f;border-color:var(--ok);font-weight:700}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ok)}
+.sp{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:rot .7s linear infinite;vertical-align:-2px;margin-right:7px}
+@keyframes rot{to{transform:rotate(360deg)}}
 #st{font-size:12px;color:var(--mut);padding:0 14px 8px;min-height:18px}
 #st.e{color:var(--err)}
 main{flex:1;overflow:auto;padding:0 14px 16px}
-.tg{display:flex;gap:8px;margin-bottom:10px}
-.tg button{flex:1;border:2px solid var(--bd);background:var(--pan);padding:12px 4px;font-weight:700}
+.tg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.tg button{border:2px solid var(--bd);background:var(--pan);padding:11px 2px;font-weight:700;font-size:14px}
 .tg button[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#06231f}
 .sum{color:var(--mut);font-size:13px;margin-bottom:8px}
+.todo{margin-bottom:12px}
+.td{background:var(--pan);border:1px solid var(--bd);border-radius:10px;padding:9px 12px;margin-bottom:8px;font-size:14px}
+.td b{display:block;margin-bottom:2px}
+.td div{color:var(--mut);font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 10px}
 .it{min-width:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .im{position:relative;aspect-ratio:1/1;background:var(--pan);border:1px solid var(--bd);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center}
@@ -49,11 +56,13 @@ label.t input{width:auto}
 <main id="v"></main>
 <script>
 const $=s=>document.querySelector(s);
-const LN={fr:"Français",en:"English"};
+const LN={fr:"Français",en:"Anglais"};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let S={};try{S=JSON.parse(localStorage.getItem("lt_cfg")||"{}")}catch(e){}
-S.on=S.on||{p:true,r:true,q:false};
+{const o=S.on||{};S.on={p:o.p!==undefined?o.p:true,a:o.a!==undefined?o.a:(o.r!==undefined?o.r:true),t:o.t!==undefined?o.t:true,b:!!o.b,m:!!o.m,q:!!o.q}}
 if(S.show===undefined)S.show=(S.hide===false);
-let D={groups:[],t:0};try{D=JSON.parse(localStorage.getItem("lt_data")||"null")||D}catch(e){}
+let D={groups:[],tasks:[],t:0};
+try{const x=JSON.parse(localStorage.getItem("lt_data")||"null");if(x&&x.v===2)D=x}catch(e){}
 let V="main",MS="",busy=false;
 function save(){try{localStorage.setItem("lt_cfg",JSON.stringify(S))}catch(e){}}
 
@@ -88,55 +97,101 @@ async function mcpInit(){
   if(r.status!=200)throw{status:r.status,body:r.body};
   await mpost({jsonrpc:"2.0",method:"notifications/initialized"});
 }
+async function callTool(name,args,id){
+  const r=await mpost({jsonrpc:"2.0",id,method:"tools/call",params:{name,arguments:args}});
+  if(r.status!=200)throw{status:r.status,body:r.body};
+  const j=mparse(r.body);
+  if(!j||j.error)throw{message:(j&&j.error&&j.error.message)||"réponse illisible"};
+  const res=j.result||{};
+  const txt=(res.content||[]).map(c=>c.text||"").join("");
+  if(res.isError)throw{message:txt.slice(0,200)};
+  let d=res.structuredContent;
+  if(!d){try{d=JSON.parse(txt)}catch(e){d=JSON.parse(txt.slice(txt.indexOf("{"),txt.lastIndexOf("}")+1))}}
+  return d;
+}
 async function fetchNeeds(lang){
-  let r;const out=[];let off=0;
+  const out=[];let off=0;
   for(let k=0;k<10;k++){
-    r=await mpost({jsonrpc:"2.0",id:10+k,method:"tools/call",params:{name:"get_my_needs",arguments:{kinds:["quest","project","research","upgrade"],language:lang,limit:30,offset:off}}});
-    if(r.status!=200)throw{status:r.status,body:r.body};
-    const j=mparse(r.body);
-    if(!j||j.error)throw{message:(j&&j.error&&j.error.message)||"réponse illisible"};
-    const res=j.result||{};
-    const txt=(res.content||[]).map(c=>c.text||"").join("");
-    if(res.isError)throw{message:txt.slice(0,200)};
-    let d=res.structuredContent;
-    if(!d){try{d=JSON.parse(txt)}catch(e){d=JSON.parse(txt.slice(txt.indexOf("{"),txt.lastIndexOf("}")+1))}}
+    const d=await callTool("get_my_needs",{kinds:["quest","project","research","upgrade","build"],language:lang,limit:30,offset:off},10+k);
     const gs=d.groups||[];
     out.push(...gs);
     if(d.nextOffset!=null&&gs.length)off=d.nextOffset;else break;
   }
   return out;
 }
+/* Missions en raid non faites : les recherches de compétences dont la tâche est à "unmet" */
+async function fetchTasks(gs,lang){
+  const out=[];
+  for(const g of gs){
+    if(g.kind!="research"||!/\/research\//.test(g.url||""))continue;
+    if(!(g.beforeCrafting||[]).some(b=>b.kind=="quest"&&b.state=="unmet"))continue;
+    const slug=((g.url.split("/research/")[1])||"").split(/[?#]/)[0];
+    let o=[];
+    try{const d=await callTool("get_research",{research:slug,language:lang},50+out.length);o=(d.task&&d.task.objectives)||[]}catch(e){}
+    out.push({n:g.name,o});
+  }
+  return out;
+}
+/* Onglets : p Projets, a Amplification, b Blueprint, m Meubles, q Quêtes */
+function cat(g){
+  const k=g.kind,u=g.url||"",id=g.id||"";
+  if(k=="quest")return"q";
+  if(k=="project"||k=="project_phase")return"p";
+  if(k=="upgrade")return"a";
+  if(k=="build")return"m";
+  if(k=="research"){
+    if(/\/research\//.test(u))return"a";
+    return(/_design(\/|$)/.test(u)||/_design$/.test(id))?"m":"b";
+  }
+  return null;
+}
+/* Amplification : on écarte les armes de base et les matériaux de fabrication des armes de I à IV */
+const GEN=new Set(["metal_parts","plastic_parts","rubber_parts","mechanical_components","simple_gun_parts","light_gun_parts","complex_gun_parts","heavy_gun_parts"]);
+function keepAmp(id){
+  if(/^amplification_module/.test(id))return true;
+  if(GEN.has(id))return false;
+  if(/_amplified$/.test(id)||/_(i|ii|iii|iv)$/.test(id))return false;
+  return true;
+}
 function conv(gs,n2){
   n2=n2||{};
   return gs.map(g=>{
-    const c=g.kind=="quest"?"q":(g.kind=="project_phase"||g.kind=="project")?"p":(g.kind=="research"||g.kind=="upgrade")?"r":null;
-    return c&&{c,items:(g.items||[]).map(i=>[i.id,i.name,i.needed||0,i.owned||0,i.missing||0,n2[i.id]||""])};
+    const c=cat(g);if(!c)return null;
+    let it=g.items||[];
+    if(c=="a")it=it.filter(i=>keepAmp(i.id));
+    return{c,items:it.map(i=>[i.id,i.name,i.needed||0,i.owned||0,i.missing||0,n2[i.id]||""])};
   }).filter(Boolean);
 }
 function status(t,e){const s=$("#st");s.textContent=t;s.className=e?"e":""}
+function setBusy(b){const s=$("#sync");s.disabled=b;s.innerHTML=b?'<span class="sp"></span>Synchroniser':"Synchroniser"}
 async function sync(){
-  if(busy)return;
-  if(!S.userKey){V="cfg";render();return status("Ajoute ta clé personnelle dans Réglages.",1)}
-  busy=true;status("Synchronisation…");
+  if(busy)return false;
+  if(!S.userKey){V="cfg";render();status("Ajoute ta clé personnelle dans Réglages.",1);return false}
+  busy=true;setBusy(true);status("Synchronisation…");
+  let ok=false;
   try{
     const l1=S.lang||"fr",l2=S.lang2||"";
     await mcpInit();
     const g1=await fetchNeeds(l1);
     const n2={};
     if(l2&&l2!=l1){try{(await fetchNeeds(l2)).forEach(g=>(g.items||[]).forEach(i=>{n2[i.id]=i.name}))}catch(e){}}
-    D={groups:conv(g1,n2),t:Date.now()};
+    const tasks=await fetchTasks(g1,l1);
+    D={v:2,groups:conv(g1,n2),tasks,t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
-    stamp();
+    stamp();ok=true;
   }catch(e){
     const m={401:"Clé refusée : vérifie ta clé personnelle.",403:"Droits insuffisants pour cette clé.",429:"Trop de requêtes : réessaie dans quelques minutes."}[e.status];
     status(m||("Échec de la synchronisation ("+(e.status||e.message||"réseau")+")."),1);
   }
-  busy=false;render();
+  busy=false;setBusy(false);
+  if(V=="main")render();
+  return ok;
 }
 function stamp(){status(D.t?"À jour · "+new Date(D.t).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}):"")}
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
+const TABS=[["p","Projets"],["a","Amplification"],["t","À faire"],["b","Blueprint"],["m","Meubles"],["q","Quêtes"]];
 function main(v){
   const N={};
   D.groups.filter(g=>S.on[g.c]).forEach(g=>g.items.forEach(([id,nm,need,own,miss,nm2])=>{
@@ -152,11 +207,21 @@ function main(v){
     a=a.map((n,i)=>[n,i]).sort((x,y)=>{const p=ix[x[0].id]!=null?ix[x[0].id]:1e9,q=ix[y[0].id]!=null?ix[y[0].id]:1e9;return p-q||x[1]-y[1]}).map(x=>x[0]);
   }
   const any=Object.values(S.on).some(Boolean);
-  v.innerHTML='<div class="tg" id="tg"><button data-c="p" aria-pressed="'+!!S.on.p+'">Projets</button><button data-c="r" aria-pressed="'+!!S.on.r+'">Recherche</button><button data-c="q" aria-pressed="'+!!S.on.q+'">Quêtes</button></div>'+
-    (!any?'<div class="empty">Coche au moins un bouton.</div>':
-     !D.t?'<div class="empty">Aucune donnée. Appuie sur Synchroniser.</div>':
-     !a.length?'<div class="empty">Rien à ramasser pour cette sélection.</div>':
-     '<div class="sum">'+a.length+' objets à trouver · '+tot+' pièces manquantes</div><div class="grid">'+a.map(n=>'<div class="it'+(n.miss?'':' ok')+'" data-id="'+n.id+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span></div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>').join("")+'</div>');
+  const tileOn=["p","a","b","m","q"].some(k=>S.on[k]);
+  let h='<div class="tg" id="tg">'+TABS.map(([k,l])=>'<button data-c="'+k+'" aria-pressed="'+!!S.on[k]+'">'+l+'</button>').join("")+'</div>';
+  if(!any)h+='<div class="empty">Coche au moins un bouton.</div>';
+  else if(!D.t)h+='<div class="empty">Aucune donnée. Appuie sur Synchroniser.</div>';
+  else{
+    if(S.on.t){
+      const T=D.tasks||[];
+      h+='<div class="todo">'+(T.length?T.map(t=>'<div class="td"><b>'+esc(t.n)+'</b>'+(t.o||[]).map(x=>'<div>'+esc(x)+'</div>').join("")+'</div>').join(""):'<div class="sum">Aucune mission en raid à faire.</div>')+'</div>';
+    }
+    if(tileOn){
+      h+=!a.length?'<div class="empty">Rien à ramasser pour cette sélection.</div>':
+        '<div class="sum">'+a.length+' objets à trouver · '+tot+' pièces manquantes</div><div class="grid">'+a.map(n=>'<div class="it'+(n.miss?'':' ok')+'" data-id="'+n.id+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span></div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>').join("")+'</div>';
+    }
+  }
+  v.innerHTML=h;
   $("#tg").onclick=e=>{const c=e.target.dataset.c;if(c){S.on[c]=!S.on[c];save();render()}};
 }
 
@@ -212,7 +277,7 @@ function fl2(cur){
 function cfg(v){
   v.innerHTML=`<div class="help"><b>Ta clé personnelle</b> (arc_u1_…) : à créer dans les réglages du site arctracker.io, rubrique Accès développeur. Une seule clé suffit. Elle reste sur ton téléphone.</div>
   <div class="f"><span>Clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}"></div>
-  <div class="f"><span>Langue principale</span><select id="lg"><option value="fr">Français</option><option value="en">English</option></select></div>
+  <div class="f"><span>Langue principale</span><select id="lg"><option value="fr">Français</option><option value="en">Anglais</option></select></div>
   <div class="f"><span>Langue secondaire</span><select id="lg2"></select></div>
   <label class="t"><input type="checkbox" id="aw" ${S.awake?"checked":""}>Garder l’écran allumé</label>
   <label class="t"><input type="checkbox" id="sh" ${S.show?"checked":""}>Afficher les objets déjà collectés</label>
@@ -223,11 +288,15 @@ function cfg(v){
   $("#lg").onchange=()=>fl2($("#lg2").value);
   $("#ro").onclick=()=>{S.ord=[];save();status("Ordre des objets réinitialisé.")};
   $("#bk").onclick=()=>{V="main";render();stamp()};
-  $("#sv").onclick=()=>{
+  $("#sv").onclick=async()=>{
     const k=S.userKey,l=S.lang||"fr",l2=S.lang2||"";
     S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.lang2=$("#lg2").value;S.awake=$("#aw").checked;S.show=$("#sh").checked;
-    save();awake();V="main";
-    if(S.userKey!==k||S.lang!==l||S.lang2!==l2||!D.t)sync();else{render();stamp()}
+    save();awake();
+    if(!(S.userKey!==k||S.lang!==l||S.lang2!==l2||!D.t)){V="main";render();stamp();return}
+    const b=$("#sv");b.disabled=true;$("#bk").disabled=true;
+    b.innerHTML='<span class="sp"></span>Enregistrer les réglages';
+    const ok=await sync();
+    V=ok?"main":"cfg";render();
   };
 }
 function render(){
