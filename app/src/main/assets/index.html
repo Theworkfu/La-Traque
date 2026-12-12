@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0e1820">
-<title>La traque</title>
+<title>La Traque</title>
 <style>
 :root{--bg:#0e1820;--pan:#16242e;--pan2:#1e303c;--tx:#e8e3d4;--mut:#8fa1ab;--ok:#5ed0c0;--ko:#f0b04a;--err:#ff7a6b;--bd:#2c4252;color-scheme:dark}
 *{box-sizing:border-box;margin:0}
@@ -23,13 +23,16 @@ main{flex:1;overflow:auto;padding:0 14px 16px}
 .tg button[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#06231f}
 .sum{color:var(--mut);font-size:13px;margin-bottom:8px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 10px}
-.it{min-width:0}
+.it{min-width:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .im{position:relative;aspect-ratio:1/1;background:var(--pan);border:1px solid var(--bd);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center}
 .im b{font-size:34px;color:var(--mut)}
-.im img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--pan)}
+.im img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--pan);pointer-events:none}
 .ct{position:absolute;right:5px;top:5px;background:rgba(0,0,0,.75);color:var(--ko);font-weight:700;font-size:21px;line-height:1.1;padding:3px 9px;border-radius:9px;font-variant-numeric:tabular-nums}
 .ok{opacity:.55}.ok .ct{color:var(--ok)}
 .nm{font-size:12.5px;margin-top:4px;line-height:1.2;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.n2{font-size:11px;margin-top:1px;line-height:1.2;text-align:center;color:var(--mut);opacity:.85;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ph{opacity:.25}
+.ghost{position:fixed;z-index:50;pointer-events:none;margin:0;opacity:.92;transform:scale(1.06);box-shadow:0 6px 18px rgba(0,0,0,.6)}
 .empty{text-align:center;color:var(--mut);padding:36px 10px}
 .help{background:var(--pan);border-radius:10px;padding:10px 12px;font-size:13.5px;color:var(--mut);margin-bottom:12px}
 .help b{color:var(--tx)}
@@ -37,16 +40,19 @@ main{flex:1;overflow:auto;padding:0 14px 16px}
 input[type=password],input[type=text],select{font:inherit;color:var(--tx);background:var(--pan);border:1px solid var(--bd);border-radius:10px;padding:9px 10px;width:100%}
 label.t{display:flex;gap:8px;align-items:center;margin:10px 0;color:var(--tx)}
 label.t input{width:auto}
+.row{display:flex;gap:8px;margin-top:8px}.row .p{flex:1}
 </style>
 </head>
 <body>
-<header><h1>La traque</h1><button id="gear" aria-label="Réglages">⚙</button><button class="p" id="sync">Actualiser</button></header>
+<header><h1>La Traque</h1><button id="gear" aria-label="Réglages">⚙</button><button class="p" id="sync">Synchroniser</button></header>
 <div id="st"></div>
 <main id="v"></main>
 <script>
 const $=s=>document.querySelector(s);
+const LN={fr:"Français",en:"English"};
 let S={};try{S=JSON.parse(localStorage.getItem("lt_cfg")||"{}")}catch(e){}
 S.on=S.on||{p:true,r:true,q:false};
+if(S.show===undefined)S.show=(S.hide===false);
 let D={groups:[],t:0};try{D=JSON.parse(localStorage.getItem("lt_data")||"null")||D}catch(e){}
 let V="main",MS="",busy=false;
 function save(){try{localStorage.setItem("lt_cfg",JSON.stringify(S))}catch(e){}}
@@ -76,14 +82,16 @@ async function mpost(b){
   return r;
 }
 function mparse(t){let o=null;for(const l of String(t).split("\n")){const x=l.startsWith("data:")?l.slice(5).trim():l.trim();if(x[0]=="{"){try{const j=JSON.parse(x);if(j.result||j.error)o=j}catch(e){}}}return o}
-async function fetchNeeds(){
+async function mcpInit(){
   MS="";
-  let r=await mpost({jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"la-traque",version:"1"}}});
+  const r=await mpost({jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"La Traque",version:"1"}}});
   if(r.status!=200)throw{status:r.status,body:r.body};
   await mpost({jsonrpc:"2.0",method:"notifications/initialized"});
-  const out=[];let off=0;
+}
+async function fetchNeeds(lang){
+  let r;const out=[];let off=0;
   for(let k=0;k<10;k++){
-    r=await mpost({jsonrpc:"2.0",id:10+k,method:"tools/call",params:{name:"get_my_needs",arguments:{kinds:["quest","project","research","upgrade"],language:S.lang||"fr",limit:30,offset:off}}});
+    r=await mpost({jsonrpc:"2.0",id:10+k,method:"tools/call",params:{name:"get_my_needs",arguments:{kinds:["quest","project","research","upgrade"],language:lang,limit:30,offset:off}}});
     if(r.status!=200)throw{status:r.status,body:r.body};
     const j=mparse(r.body);
     if(!j||j.error)throw{message:(j&&j.error&&j.error.message)||"réponse illisible"};
@@ -98,10 +106,11 @@ async function fetchNeeds(){
   }
   return out;
 }
-function conv(gs){
+function conv(gs,n2){
+  n2=n2||{};
   return gs.map(g=>{
     const c=g.kind=="quest"?"q":(g.kind=="project_phase"||g.kind=="project")?"p":(g.kind=="research"||g.kind=="upgrade")?"r":null;
-    return c&&{c,items:(g.items||[]).map(i=>[i.id,i.name,i.needed||0,i.owned||0,i.missing||0])};
+    return c&&{c,items:(g.items||[]).map(i=>[i.id,i.name,i.needed||0,i.owned||0,i.missing||0,n2[i.id]||""])};
   }).filter(Boolean);
 }
 function status(t,e){const s=$("#st");s.textContent=t;s.className=e?"e":""}
@@ -110,7 +119,12 @@ async function sync(){
   if(!S.userKey){V="cfg";render();return status("Ajoute ta clé personnelle dans Réglages.",1)}
   busy=true;status("Synchronisation…");
   try{
-    D={groups:conv(await fetchNeeds()),t:Date.now()};
+    const l1=S.lang||"fr",l2=S.lang2||"";
+    await mcpInit();
+    const g1=await fetchNeeds(l1);
+    const n2={};
+    if(l2&&l2!=l1){try{(await fetchNeeds(l2)).forEach(g=>(g.items||[]).forEach(i=>{n2[i.id]=i.name}))}catch(e){}}
+    D={groups:conv(g1,n2),t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
     stamp();
   }catch(e){
@@ -125,39 +139,106 @@ function stamp(){status(D.t?"À jour · "+new Date(D.t).toLocaleTimeString("fr-F
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
 function main(v){
   const N={};
-  D.groups.filter(g=>S.on[g.c]).forEach(g=>g.items.forEach(([id,nm,need,own,miss])=>{
-    const n=N[id]||(N[id]={nm,need:0,own,miss:0});
+  D.groups.filter(g=>S.on[g.c]).forEach(g=>g.items.forEach(([id,nm,need,own,miss,nm2])=>{
+    const n=N[id]||(N[id]={nm,nm2:nm2||"",need:0,own,miss:0});
     n.need+=need;n.miss+=miss;n.own=Math.max(n.own,own);
   }));
   let a=Object.entries(N).map(([id,n])=>({id,...n}));
   const tot=a.reduce((s,n)=>s+n.miss,0);
-  if(S.hide!==false)a=a.filter(n=>n.miss>0);
+  if(!S.show)a=a.filter(n=>n.miss>0);
   a.sort((x,y)=>y.miss-x.miss||x.nm.localeCompare(y.nm,"fr"));
+  if(S.ord&&S.ord.length){
+    const ix={};S.ord.forEach((id,i)=>ix[id]=i);
+    a=a.map((n,i)=>[n,i]).sort((x,y)=>{const p=ix[x[0].id]!=null?ix[x[0].id]:1e9,q=ix[y[0].id]!=null?ix[y[0].id]:1e9;return p-q||x[1]-y[1]}).map(x=>x[0]);
+  }
   const any=Object.values(S.on).some(Boolean);
   v.innerHTML='<div class="tg" id="tg"><button data-c="p" aria-pressed="'+!!S.on.p+'">Projets</button><button data-c="r" aria-pressed="'+!!S.on.r+'">Recherche</button><button data-c="q" aria-pressed="'+!!S.on.q+'">Quêtes</button></div>'+
     (!any?'<div class="empty">Coche au moins un bouton.</div>':
-     !D.t?'<div class="empty">Aucune donnée. Appuie sur Actualiser.</div>':
+     !D.t?'<div class="empty">Aucune donnée. Appuie sur Synchroniser.</div>':
      !a.length?'<div class="empty">Rien à ramasser pour cette sélection.</div>':
-     '<div class="sum">'+a.length+' objets à trouver · '+tot+' pièces manquantes</div><div class="grid">'+a.map(n=>'<div class="it'+(n.miss?'':' ok')+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span></div><div class="nm">'+n.nm+'</div></div>').join("")+'</div>');
+     '<div class="sum">'+a.length+' objets à trouver · '+tot+' pièces manquantes</div><div class="grid">'+a.map(n=>'<div class="it'+(n.miss?'':' ok')+'" data-id="'+n.id+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span></div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>').join("")+'</div>');
   $("#tg").onclick=e=>{const c=e.target.dataset.c;if(c){S.on[c]=!S.on[c];save();render()}};
+}
+
+/* --- Déplacer les objets : appui long puis glisser --- */
+let cand=null,dr=null,gh=null,tm=null,iv=null,gEl=null,sx=0,sy=0,px=0,py=0,offX=0,offY=0;
+function dstart(){
+  if(!cand||!cand.isConnected)return;
+  dr=cand;cand=null;gEl=dr.parentNode;
+  const r=dr.getBoundingClientRect();offX=px-r.left;offY=py-r.top;
+  gh=dr.cloneNode(true);gh.classList.add("ghost");gh.style.width=r.width+"px";
+  document.body.appendChild(gh);dr.classList.add("ph");$("#v").style.overflow="hidden";
+  try{navigator.vibrate&&navigator.vibrate(25)}catch(e){}
+  iv=setInterval(dtick,30);dplace();
+}
+function dplace(){
+  gh.style.left=(px-offX)+"px";gh.style.top=(py-offY)+"px";
+  const t=document.elementFromPoint(px,py),it=t&&t.closest&&t.closest(".grid .it");
+  if(it&&it!==dr&&it.parentNode===gEl){const k=[...gEl.children];k.indexOf(dr)<k.indexOf(it)?it.after(dr):it.before(dr)}
+}
+function dtick(){
+  const v=$("#v"),r=v.getBoundingClientRect();
+  if(py<r.top+70)v.scrollTop-=14;else if(py>r.bottom-70)v.scrollTop+=14;
+  dplace();
+}
+function dend(){
+  clearTimeout(tm);cand=null;
+  if(!dr)return;
+  clearInterval(iv);dr.classList.remove("ph");gh.remove();$("#v").style.overflow="";
+  if(gEl.isConnected){S.ord=[...gEl.children].map(c=>c.dataset.id);save()}
+  dr=gh=null;
+}
+document.addEventListener("pointerdown",e=>{
+  if(dr||e.button>0)return;
+  const t=e.target.closest&&e.target.closest(".grid .it");if(!t)return;
+  cand=t;sx=px=e.clientX;sy=py=e.clientY;clearTimeout(tm);tm=setTimeout(dstart,400);
+});
+document.addEventListener("pointermove",e=>{
+  px=e.clientX;py=e.clientY;
+  if(!dr&&cand&&Math.hypot(px-sx,py-sy)>10){clearTimeout(tm);cand=null}
+  if(dr)dplace();
+});
+document.addEventListener("pointerup",dend);
+document.addEventListener("pointercancel",dend);
+document.addEventListener("touchmove",e=>{if(dr)e.preventDefault()},{passive:false});
+document.addEventListener("contextmenu",e=>{if(e.target.closest&&e.target.closest(".grid"))e.preventDefault()});
+
+/* --- Réglages --- */
+function fl2(cur){
+  const o=$("#lg").value=="fr"?"en":"fr";
+  $("#lg2").innerHTML='<option value="">Néant</option><option value="'+o+'">'+LN[o]+'</option>';
+  $("#lg2").value=cur==o?o:"";
 }
 function cfg(v){
   v.innerHTML=`<div class="help"><b>Ta clé personnelle</b> (arc_u1_…) : à créer dans les réglages du site arctracker.io, rubrique Accès développeur. Une seule clé suffit. Elle reste sur ton téléphone.</div>
   <div class="f"><span>Clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}"></div>
-  <div class="f"><span>Langue</span><select id="lg"><option value="fr">Français</option><option value="en">English</option></select></div>
-  <label class="t"><input type="checkbox" id="aw" ${S.awake?"checked":""}>Garder l’écran allumé pendant que l’appli est ouverte</label>
-  <label class="t"><input type="checkbox" id="hd" ${S.hide===false?"":"checked"}>Masquer les objets déjà complets</label>
-  <button class="p" id="sv" style="width:100%;margin-top:6px">Enregistrer et actualiser</button>`;
+  <div class="f"><span>Langue principale</span><select id="lg"><option value="fr">Français</option><option value="en">English</option></select></div>
+  <div class="f"><span>Langue secondaire</span><select id="lg2"></select></div>
+  <label class="t"><input type="checkbox" id="aw" ${S.awake?"checked":""}>Garder l’écran allumé</label>
+  <label class="t"><input type="checkbox" id="sh" ${S.show?"checked":""}>Afficher les objets déjà collectés</label>
+  <button id="ro" style="width:100%">Réinitialiser l’ordre des objets</button>
+  <div class="row"><button class="p" id="sv">Enregistrer les réglages</button><button id="bk">Retour</button></div>`;
   $("#lg").value=S.lang||"fr";
-  $("#sv").onclick=()=>{S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.awake=$("#aw").checked;S.hide=$("#hd").checked;save();awake();V="main";sync()};
+  fl2(S.lang2||"");
+  $("#lg").onchange=()=>fl2($("#lg2").value);
+  $("#ro").onclick=()=>{S.ord=[];save();status("Ordre des objets réinitialisé.")};
+  $("#bk").onclick=()=>{V="main";render();stamp()};
+  $("#sv").onclick=()=>{
+    const k=S.userKey,l=S.lang||"fr",l2=S.lang2||"";
+    S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.lang2=$("#lg2").value;S.awake=$("#aw").checked;S.show=$("#sh").checked;
+    save();awake();V="main";
+    if(S.userKey!==k||S.lang!==l||S.lang2!==l2||!D.t)sync();else{render();stamp()}
+  };
 }
 function render(){
-  $("#gear").textContent=V=="cfg"?"Retour":"⚙";
+  const c=V=="cfg";
+  $("#gear").style.display=c?"none":"";
+  $("#sync").style.display=c?"none":"";
   const v=$("#v");
-  V=="cfg"?cfg(v):main(v);
+  c?cfg(v):main(v);
 }
-$("#sync").onclick=()=>{V="main";sync()};
-$("#gear").onclick=()=>{V=V=="cfg"?"main":"cfg";render()};
+$("#sync").onclick=()=>{sync()};
+$("#gear").onclick=()=>{V="cfg";render()};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){awake();if(S.userKey&&Date.now()-(D.t||0)>60000)sync()}});
 awake();
 if(!S.userKey)V="cfg";
