@@ -1,0 +1,13 @@
+LA TRAQUE - projet Android
+
+1) Sur GitHub, supprime l'ancien contenu du dépôt (ou crée un nouveau dépôt), puis envoie TOUT le contenu de ce zip à la racine.
+   Attention : le dossier caché ".github" doit bien arriver. S'il manque, dans GitHub : Add file > Create new file,
+   tape le nom  .github/workflows/build.yml  et colle le contenu du fichier workflow-build.yml.
+2) Onglet Actions > "Build APK La traque" > le job se lance seul (sinon : Run workflow).
+3) Quand il est vert, ouvre-le et télécharge "La-traque-apk" (zip) : l'APK est dedans.
+4) Installe l'APK. La toute première fois, désinstalle l'ancienne appli (Raid Pocket) : celle-ci est une nouvelle appli.
+5) Mises à jour suivantes : tu modifies les fichiers sur GitHub, tu télécharges le nouvel APK et tu l'installes PAR-DESSUS,
+   sans désinstaller : la clé de signature (latraque.p12) est fixe et le numéro de version augmente à chaque construction.
+   Tes réglages et ta clé personnelle sont conservés.
+
+Ne supprime jamais le fichier latraque.p12 : c'est lui qui permet les mises à jour.
