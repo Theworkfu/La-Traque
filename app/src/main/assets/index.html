@@ -145,20 +145,11 @@ function cat(g){
   }
   return null;
 }
-/* Amplification : on écarte les armes de base et les matériaux de fabrication des armes de I à IV */
-const GEN=new Set(["metal_parts","plastic_parts","rubber_parts","mechanical_components","simple_gun_parts","light_gun_parts","complex_gun_parts","heavy_gun_parts"]);
-function keepAmp(id){
-  if(/^amplification_module/.test(id))return true;
-  if(GEN.has(id))return false;
-  if(/_amplified$/.test(id)||/_(i|ii|iii|iv)$/.test(id))return false;
-  return true;
-}
 function conv(gs,n2){
   n2=n2||{};
   return gs.map(g=>{
     const c=cat(g);if(!c)return null;
     let it=g.items||[];
-    if(c=="a")it=it.filter(i=>keepAmp(i.id));
     return{c,items:it.map(i=>[i.id,i.name,i.needed||0,i.owned||0,i.missing||0,n2[i.id]||""])};
   }).filter(Boolean);
 }
