@@ -30,6 +30,7 @@ main{flex:1;overflow:auto;padding:0 14px 16px}
 .td b{display:block;margin-bottom:2px}
 .td div{color:var(--tx);font-size:14px}
 .sc{margin:14px 0 6px}
+.mm{padding:6px;font-size:11px;line-height:1.2;text-align:center;overflow:auto;color:var(--tx)}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 10px}
 .it{min-width:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .im{position:relative;aspect-ratio:1/1;background:var(--pan);border:1px solid var(--bd);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center}
@@ -196,7 +197,6 @@ function main(v){
     });
   });
   let a=Object.entries(N).map(([id,n])=>({id,...n}));
-  const tot=a.reduce((s,n)=>s+n.miss,0);
   if(!S.show)a=a.filter(n=>n.miss>0);
   a.sort((x,y)=>y.miss-x.miss||x.nm.localeCompare(y.nm,"fr"));
   if(S.ord&&S.ord.length){
@@ -210,13 +210,13 @@ function main(v){
   else if(!D.t)h+='<div class="empty">Aucune donnée. Appuie sur Synchroniser.</div>';
   else{
     /* 1. missions en raid, pleine largeur, en haut */
-    if(S.on.a&&(D.tasks||[]).length)h+='<div class="todo">'+D.tasks.map(t=>'<div class="td">'+((t.o||[]).length?t.o.map(x=>'<div>'+esc(x)+'</div>').join(""):'<div>'+esc(t.n)+'</div>')+'</div>').join("")+'</div>';
+    if(S.on.a&&(D.tasks||[]).length)h+='<div class="grid todo">'+D.tasks.map(t=>'<div><div class="im mm">'+esc((t.o||[]).length?t.o.join(" · "):t.n)+'</div></div>').join("")+'</div>';
     if(tileOn){
       if(!a.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>';
       else{
         /* 2. objets de l'étape suivante (recherche), 3. objets qui débloquent la compétence d'arme, puis le reste */
         const sec=[["Étape suivante",0],["Débloque la compétence d’arme",1],["Projets et quêtes",2]].map(([l,k])=>[l,a.filter(n=>n.s==k)]).filter(x=>x[1].length);
-        h+='<div class="sum">'+a.length+' objets à trouver · '+tot+' pièces manquantes</div>'+sec.map(([l,arr])=>(sec.length>1?'<div class="sum sc">'+l+'</div>':'')+'<div class="grid">'+arr.map(tile).join("")+'</div>').join("");
+        h+=sec.map(([l,arr])=>(sec.length>1?'<div class="sum sc">'+l+'</div>':'')+'<div class="grid">'+arr.map(tile).join("")+'</div>').join("");
       }
     }
   }
