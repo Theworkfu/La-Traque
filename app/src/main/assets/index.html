@@ -36,8 +36,9 @@ main{flex:1;overflow:auto;padding:0 14px 16px}
 .im{position:relative;aspect-ratio:1/1;background:var(--pan);border:1px solid var(--bd);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center}
 .im b{font-size:34px;color:var(--mut)}
 .im img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--pan);pointer-events:none}
-.ct{position:absolute;right:5px;top:5px;background:rgba(0,0,0,.75);color:var(--ko);font-weight:700;font-size:21px;line-height:1.1;padding:3px 9px;border-radius:9px;font-variant-numeric:tabular-nums}
-.ok{opacity:.55}.ok .ct{color:var(--ok)}
+.ct{position:absolute;right:5px;top:5px;background:rgba(0,0,0,.75);color:var(--tx);font-weight:700;font-size:21px;line-height:1.1;padding:3px 9px;border-radius:9px;font-variant-numeric:tabular-nums}
+.ok{opacity:.55}.ok .ct{color:var(--ok)}.rd .ct{color:var(--err)}
+.sepl{border-top:1px solid var(--mut);margin:18px 0 10px}
 .bl{opacity:.35}
 .nm{font-size:12.5px;margin-top:4px;line-height:1.2;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .n2{font-size:11px;margin-top:1px;line-height:1.2;text-align:center;color:var(--mut);opacity:.85;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
@@ -254,26 +255,34 @@ function stamp(){status(D.t?"À jour · "+new Date(D.t).toLocaleTimeString("fr-F
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
 const TABS=[["p","Projets"],["a","Amplification"],["w","Atelier"],["q","Quêtes"]];
-function tile(n){
-  return '<div class="it'+(n.miss?'':' ok')+(S.blk&&!n.u?' bl':'')+'" data-id="'+n.id+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span></div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>';
+function tile(n,red){
+  return '<div class="it'+(n.miss?'':' ok')+(red?' rd':'')+(S.blk&&n.bk?' bl':'')+'" data-id="'+n.id+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span></div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>';
 }
 function main(v){
-  const N={};
+  /* Une entrée par objet et par situation : Amplification = par section et par état (accessible / bloqué) ;
+     autres onglets = par section pour l'accessible, une seule zone en bas pour le bloqué. */
+  const E={},R={};
   D.groups.filter(g=>S.on[g.c]).forEach(g=>{
-    const st=g.s==null?2:g.s;
+    const st=g.s==null?2:g.s,isA=g.c=="a",bot=!!g.b&&!isA;
     g.items.forEach(([id,nm,need,own,miss,nm2])=>{
-      const n=N[id]||(N[id]={nm,nm2:nm2||"",need:0,own,miss:0,s:st,u:0});
-      if(!g.b)n.u=1;
-      n.need+=need;n.miss+=miss;n.own=Math.max(n.own,own);n.s=Math.min(n.s,st);
+      R[id]=Math.max(R[id]||0,own);
+      const k=id+"|"+(bot?"x":st+(g.b?"b":"a"));
+      const n=E[k]||(E[k]={id,nm,nm2:nm2||"",need:0,own:0,miss:0,s:bot?9:st,bk:!!g.b,bot});
+      n.need+=need;
     });
   });
-  let a=Object.entries(N).map(([id,n])=>({id,...n}));
+  /* Le stock est attribué d'abord aux besoins accessibles, puis aux bloqués */
+  let a=Object.values(E).sort((x,y)=>(x.bk-y.bk)||(x.s-y.s));
+  const last={};
+  a.forEach(n=>{const r=R[n.id]||0,q=Math.min(r,n.need);n.own=q;n.miss=n.need-q;R[n.id]=r-q;last[n.id]=n});
+  Object.keys(last).forEach(id=>{last[id].own+=R[id]});
   if(!S.show)a=a.filter(n=>n.miss>0);
-  a.sort((x,y)=>y.miss-x.miss||x.nm.localeCompare(y.nm,"fr"));
-  if(S.ord&&S.ord.length){
-    const ix={};S.ord.forEach((id,i)=>ix[id]=i);
-    a=a.map((n,i)=>[n,i]).sort((x,y)=>{const p=ix[x[0].id]!=null?ix[x[0].id]:1e9,q=ix[y[0].id]!=null?ix[y[0].id]:1e9;return p-q||x[1]-y[1]}).map(x=>x[0]);
-  }
+  const ix={};(S.ord||[]).forEach((id,i)=>ix[id]=i);
+  const ordr=arr=>{
+    arr=arr.slice().sort((x,y)=>y.miss-x.miss||x.nm.localeCompare(y.nm,"fr"));
+    if(S.ord&&S.ord.length)arr=arr.map((n,i)=>[n,i]).sort((x,y)=>{const p=ix[x[0].id]!=null?ix[x[0].id]:1e9,q=ix[y[0].id]!=null?ix[y[0].id]:1e9;return p-q||x[1]-y[1]}).map(x=>x[0]);
+    return arr.filter(n=>!n.bk).concat(arr.filter(n=>n.bk));
+  };
   const any=Object.values(S.on).some(Boolean);
   const tileOn=["p","a","w","q"].some(k=>S.on[k]);
   let h='<div class="tg" id="tg">'+TABS.map(([k,l])=>'<button data-c="'+k+'" aria-pressed="'+!!S.on[k]+'">'+l+'</button>').join("")+'</div>';
@@ -285,11 +294,12 @@ function main(v){
     const pjs=S.on.p?(D.pj||[]):[];
     if(pjs.length)h+='<div class="todo">'+pjs.map(c=>'<div class="td'+(S.blk&&!c.cur?' bl':'')+'"><b>'+esc(c.n+' · étape '+c.ph+' : '+c.pn)+'</b>'+c.r.map(t=>'<div>'+esc(t)+'</div>').join("")+'</div>').join("")+'</div>';
     if(tileOn){
-      if(!a.length){if(!pjs.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>'}
+      const sec=[["Étape suivante",0],["Débloque la compétence d’arme",1],["Projets et quêtes",2],["Atelier",3]].map(([l,k])=>[l,ordr(a.filter(n=>!n.bot&&n.s==k))]).filter(x=>x[1].length);
+      const bt=ordr(a.filter(n=>n.bot));
+      if(!sec.length&&!bt.length){if(!pjs.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>'}
       else{
-        /* 2. objets de l'étape suivante (recherche), 3. objets qui débloquent la compétence d'arme, puis le reste */
-        const sec=[["Étape suivante",0],["Débloque la compétence d’arme",1],["Projets et quêtes",2],["Atelier",3]].map(([l,k])=>[l,a.filter(n=>n.s==k)]).filter(x=>x[1].length);
-        h+=sec.map(([l,arr])=>(sec.length>1?'<div class="sum sc">'+l+'</div>':'')+'<div class="grid">'+arr.map(tile).join("")+'</div>').join("");
+        h+=sec.map(([l,arr])=>(sec.length>1?'<div class="sum sc">'+l+'</div>':'')+'<div class="grid">'+arr.map(n=>tile(n,0)).join("")+'</div>').join("");
+        if(bt.length)h+=(sec.length?'<div class="sepl"></div>':'')+'<div class="sum">Objets bloqués par une étape préalable.</div><div class="grid">'+bt.map(n=>tile(n,1)).join("")+'</div>';
       }
     }
   }
