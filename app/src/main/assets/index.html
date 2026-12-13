@@ -59,7 +59,7 @@ const $=s=>document.querySelector(s);
 const LN={fr:"Français",en:"Anglais"};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let S={};try{S=JSON.parse(localStorage.getItem("lt_cfg")||"{}")}catch(e){}
-{const o=S.on||{};S.on={p:o.p!==undefined?o.p:true,a:o.a!==undefined?o.a:(o.r!==undefined?o.r:true),t:o.t!==undefined?o.t:true,b:!!o.b,m:!!o.m,q:!!o.q}}
+{const o=S.on||{};S.on={p:o.p!==undefined?o.p:true,a:o.a!==undefined?o.a:(o.r!==undefined?o.r:true),q:!!o.q}}
 if(S.show===undefined)S.show=(S.hide===false);
 let D={groups:[],tasks:[],t:0};
 try{const x=JSON.parse(localStorage.getItem("lt_data")||"null");if(x&&x.v===2)D=x}catch(e){}
@@ -132,16 +132,15 @@ async function fetchTasks(gs,lang){
   }
   return out;
 }
-/* Onglets : p Projets, a Amplification, b Blueprint, m Meubles, q Quêtes */
+/* Onglets : p Projets, a Amplification (avec les missions en raid), q Quêtes */
 function cat(g){
   const k=g.kind,u=g.url||"",id=g.id||"";
   if(k=="quest")return"q";
   if(k=="project"||k=="project_phase")return"p";
   if(k=="upgrade")return"a";
-  if(k=="build")return"m";
   if(k=="research"){
     if(/\/research\//.test(u))return"a";
-    return(/_design(\/|$)/.test(u)||/_design$/.test(id))?"m":"b";
+    return null;
   }
   return null;
 }
@@ -182,7 +181,7 @@ function stamp(){status(D.t?"À jour · "+new Date(D.t).toLocaleTimeString("fr-F
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
-const TABS=[["p","Projets"],["a","Amplification"],["t","À faire"],["b","Blueprint"],["m","Meubles"],["q","Quêtes"]];
+const TABS=[["p","Projets"],["a","Amplification"],["q","Quêtes"]];
 function main(v){
   const N={};
   D.groups.filter(g=>S.on[g.c]).forEach(g=>g.items.forEach(([id,nm,need,own,miss,nm2])=>{
@@ -198,14 +197,13 @@ function main(v){
     a=a.map((n,i)=>[n,i]).sort((x,y)=>{const p=ix[x[0].id]!=null?ix[x[0].id]:1e9,q=ix[y[0].id]!=null?ix[y[0].id]:1e9;return p-q||x[1]-y[1]}).map(x=>x[0]);
   }
   const any=Object.values(S.on).some(Boolean);
-  const tileOn=["p","a","b","m","q"].some(k=>S.on[k]);
+  const tileOn=["p","a","q"].some(k=>S.on[k]);
   let h='<div class="tg" id="tg">'+TABS.map(([k,l])=>'<button data-c="'+k+'" aria-pressed="'+!!S.on[k]+'">'+l+'</button>').join("")+'</div>';
   if(!any)h+='<div class="empty">Coche au moins un bouton.</div>';
   else if(!D.t)h+='<div class="empty">Aucune donnée. Appuie sur Synchroniser.</div>';
   else{
-    if(S.on.t){
-      const T=D.tasks||[];
-      h+='<div class="todo">'+(T.length?T.map(t=>'<div class="td"><b>'+esc(t.n)+'</b>'+(t.o||[]).map(x=>'<div>'+esc(x)+'</div>').join("")+'</div>').join(""):'<div class="sum">Aucune mission en raid à faire.</div>')+'</div>';
+    if(S.on.a&&(D.tasks||[]).length){
+      h+='<div class="todo"><div class="sum">Missions en raid à faire</div>'+D.tasks.map(t=>'<div class="td"><b>'+esc(t.n)+'</b>'+(t.o||[]).map(x=>'<div>'+esc(x)+'</div>').join("")+'</div>').join("")+'</div>';
     }
     if(tileOn){
       h+=!a.length?'<div class="empty">Rien à ramasser pour cette sélection.</div>':
