@@ -135,6 +135,29 @@ async function fetchTasks(gs,lang){
   }
   return out;
 }
+/* Étapes de projet sans objets (missions) : projets en cours, étape actuelle et suivantes */
+function reqText(x){
+  const n=x.amountRequired,en=(S.lang||"fr")=="en";
+  if(x.kind=="damage_tiers"&&x.requirement=="ArcDamage")return (en?"ARC damage: ":"Dégâts aux ARC : ")+n;
+  return (x.requirement||"")+(n&&x.kind!="damage_tiers"?" (×"+n+")":"");
+}
+async function fetchProjects(lang){
+  const out=[];
+  try{
+    const pr=await callTool("get_my_progress",{section:"projects",language:lang},300);
+    const pl=Array.isArray(pr.projects)?pr.projects:((pr.projects&&pr.projects.projects)||[]);
+    let k=0;
+    for(const p of pl){
+      if(!p.running||p.history||!p.currentPhase||!(p.phasesDone<p.phasesTotal))continue;
+      const r=await callTool("get_requirements",{project:p.id,language:lang},301+(k++));
+      for(const ph of (r.phases||[])){
+        if(ph.phase<p.currentPhase||!(ph.otherRequirements||[]).length)continue;
+        out.push({n:p.name,ph:ph.phase,pn:ph.name,cur:ph.phase==p.currentPhase,r:ph.otherRequirements.map(reqText)});
+      }
+    }
+  }catch(e){}
+  return out;
+}
 /* Objets qui débloquent la compétence d'arme, pour chaque recherche suivie.
    Le coût de l'étape (données de jeu) est lu une fois puis gardé (lt_st) ; le stock de ces objets est relu à chaque synchro. */
 async function fetchUnlock(gs,lang){
@@ -213,8 +236,9 @@ async function sync(){
     const n2={};
     if(l2&&l2!=l1){try{(await fetchNeeds(l2)).forEach(g=>(g.items||[]).forEach(i=>{n2[i.id]=i.name}))}catch(e){}}
     const tasks=await fetchTasks(g1,l1);
+    const pj=await fetchProjects(l1);
     const ux=await fetchUnlock(g1,l1);
-    D={v:2,groups:conv(g1,n2).concat(ux),tasks,t:Date.now()};
+    D={v:2,groups:conv(g1,n2).concat(ux),tasks,pj,t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
     stamp();ok=true;
   }catch(e){
@@ -258,8 +282,10 @@ function main(v){
   else{
     /* 1. missions en raid, pleine largeur, en haut */
     if(S.on.a&&(D.tasks||[]).length)h+='<div class="grid todo">'+D.tasks.map(t=>'<div><div class="im mm">'+esc((t.o||[]).length?t.o.join(" · "):t.n)+'</div></div>').join("")+'</div>';
+    const pjs=S.on.p?(D.pj||[]):[];
+    if(pjs.length)h+='<div class="todo">'+pjs.map(c=>'<div class="td'+(S.blk&&!c.cur?' bl':'')+'"><b>'+esc(c.n+' · étape '+c.ph+' : '+c.pn)+'</b>'+c.r.map(t=>'<div>'+esc(t)+'</div>').join("")+'</div>').join("")+'</div>';
     if(tileOn){
-      if(!a.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>';
+      if(!a.length){if(!pjs.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>'}
       else{
         /* 2. objets de l'étape suivante (recherche), 3. objets qui débloquent la compétence d'arme, puis le reste */
         const sec=[["Étape suivante",0],["Débloque la compétence d’arme",1],["Projets et quêtes",2],["Atelier",3]].map(([l,k])=>[l,a.filter(n=>n.s==k)]).filter(x=>x[1].length);
