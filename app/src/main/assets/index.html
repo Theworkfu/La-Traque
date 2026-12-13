@@ -133,36 +133,43 @@ async function fetchNeeds(lang){
   }
   return out;
 }
-/* Missions en raid non faites : texte de l'objectif, par recherche (id) */
-async function fetchTasks(gs,lang){
-  const out={};let k=0;
-  for(const g of gs){
-    if(g.kind!="research"||!/\/research\//.test(g.url||""))continue;
-    if(!(g.beforeCrafting||[]).some(b=>b.kind=="quest"&&b.state=="unmet"))continue;
+/* Cartes Amplification : par recherche, la mission, l'objet, les points et l'objet qui débloque la compétence d'arme.
+   Les données de jeu (mission, coût de la branche) sont lues une fois puis gardées (lt_st) ; les stocks sont relus à chaque synchro. */
+async function fetchCards(gs,lang){
+  let st={};try{st=JSON.parse(localStorage.getItem("lt_st")||"{}")}catch(x){}
+  let n=100;const nid=()=>n++,wm={},inv={};
+  const rs=gs.filter(g=>g.kind=="research"&&/\/research\//.test(g.url||""));
+  for(const g of rs){
+    if(st[g.id])continue;
     const slug=((g.url.split("/research/")[1])||"").split(/[?#]/)[0];
-    let o=[];
-    try{const d=await callTool("get_research",{research:slug,language:lang},50+k++);o=(d.task&&d.task.objectives)||[]}catch(e){}
-    out[g.id]=o.length?o.join(" · "):"Mission en raid à faire";
+    try{
+      const r=await callTool("get_research",{research:slug,language:lang},nid());
+      const e={t:((r.task&&r.task.objectives)||[]).join(" · "),c:[]};
+      for(const w of (r.usedBy||[]).map(x=>x.weapon&&x.weapon.id).filter(Boolean)){
+        const it=wm[w]||(wm[w]=await callTool("get_item",{id:w,language:lang},nid()));
+        let hit=null;
+        for(const f of ((it.weaponFamily&&it.weaponFamily.forms)||[]))for(const x of (f.reachedFrom||[]))if(!hit&&(x.needs||[]).some(t=>String(t).includes("/research/"+slug)))hit={to:f.id,from:x.from};
+        if(!hit)continue;
+        const br=hit.from==w?(it.upgradeBranches||[]):((await callTool("get_requirements",{item:hit.from,language:lang},nid())).upgradeBranches||[]);
+        const b=br.find(x=>x.to&&x.to.id==hit.to);
+        if(b&&b.cost&&b.cost.length){e.c=b.cost.map(x=>[x.id,x.name,x.quantity]);break}
+      }
+      st[g.id]=e;
+    }catch(x){}
   }
-  return out;
-}
-/* Cartes Amplification : mission, objet de recherche, points, objet qui débloque l'arme */
-function cards(gs,tk){
-  const nz=s=>String(s||"").replace(/\s*·.*$/,"").trim().toLowerCase();
-  const ups=gs.filter(g=>g.kind=="upgrade"),W=/_(i|ii|iii|iv|amplified)$/,out=[];
-  for(const g of gs){
-    if(g.kind!="research"||!/\/research\//.test(g.url||""))continue;
+  try{localStorage.setItem("lt_st",JSON.stringify(st))}catch(x){}
+  const ids=[...new Set(rs.flatMap(g=>((st[g.id]||{}).c||[]).map(c=>c[0])))];
+  for(const id of ids){
+    try{const d=await callTool("get_my_inventory",{query:id,limit:5,language:lang},nid());const x=(d.items||[]).find(i=>i.id==id);inv[id]=x?x.count:0}catch(x){inv[id]=0}
+  }
+  return rs.map(g=>{
+    const e=st[g.id]||{t:"",c:[]};
+    const unmet=(g.beforeCrafting||[]).some(b=>b.kind=="quest"&&b.state=="unmet");
     const it=(g.items||[]).slice().sort((a,b)=>(b.missing||0)-(a.missing||0))[0];
-    let u=null;
-    for(const up of ups){
-      if(!(up.beforeCrafting||[]).some(b=>b.kind=="research"&&b.state!="met"&&((b.id&&b.id==g.id)||nz(b.name)==nz(g.name))))continue;
-      const us=(up.items||[]).filter(i=>!W.test(i.id)).sort((a,b)=>(b.missing||0)-(a.missing||0)||(b.needed||0)-(a.needed||0));
-      if(!us.length)continue;
-      const x=us[0];u=[x.id,x.name,x.owned||0,x.needed||0,us.slice(1).filter(i=>(i.missing||0)>0).length];break;
-    }
-    out.push({m:tk[g.id]||"",i:it?[it.id,it.name,it.owned||0,it.needed||0]:null,p:g.researchPoints||0,u});
-  }
-  return out;
+    const cs=e.c.map(([id,nm,q])=>({id,nm,q,o:inv[id]||0})).sort((a,b)=>(b.q-b.o)-(a.q-a.o));
+    const x=cs[0];
+    return{m:unmet?(e.t||"Mission en raid à faire"):"",i:it?[it.id,it.name,it.owned||0,it.needed||0]:null,p:g.researchPoints||0,u:x?[x.id,x.nm,x.o,x.q,cs.slice(1).filter(y=>y.o<y.q).length]:null};
+  });
 }
 /* Onglets : p Projets, a Amplification (avec les missions en raid), q Quêtes */
 function cat(g){
@@ -197,8 +204,8 @@ async function sync(){
     const g1=await fetchNeeds(l1);
     const n2={};
     if(l2&&l2!=l1){try{(await fetchNeeds(l2)).forEach(g=>(g.items||[]).forEach(i=>{n2[i.id]=i.name}))}catch(e){}}
-    const tasks=await fetchTasks(g1,l1);
-    D={v:3,groups:conv(g1,n2),cards:cards(g1,tasks),rp:g1.rp||0,t:Date.now()};
+    const cd=await fetchCards(g1,l1);
+    D={v:3,groups:conv(g1,n2),cards:cd,rp:g1.rp||0,t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
     stamp();ok=true;
   }catch(e){
