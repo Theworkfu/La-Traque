@@ -134,6 +134,43 @@ async function fetchTasks(gs,lang){
   }
   return out;
 }
+/* Objets qui débloquent la compétence d'arme, pour chaque recherche suivie.
+   Le coût de l'étape (données de jeu) est lu une fois puis gardé (lt_st) ; le stock de ces objets est relu à chaque synchro. */
+async function fetchUnlock(gs,lang){
+  let st={};try{st=JSON.parse(localStorage.getItem("lt_st")||"{}")}catch(x){}
+  let n=100;const nid=()=>n++,wm={},inv={},out=[];
+  const rs=gs.filter(g=>g.kind=="research"&&/\/research\//.test(g.url||""));
+  for(const g of rs){
+    if(st[g.id])continue;
+    const slug=((g.url.split("/research/")[1])||"").split(/[?#]/)[0];
+    try{
+      const r=await callTool("get_research",{research:slug,language:lang},nid());
+      const e={c:[]};
+      for(const w of (r.usedBy||[]).map(x=>x.weapon&&x.weapon.id).filter(Boolean)){
+        const it=wm[w]||(wm[w]=await callTool("get_item",{id:w,language:lang},nid()));
+        let hit=null;
+        for(const f of ((it.weaponFamily&&it.weaponFamily.forms)||[]))for(const x of (f.reachedFrom||[]))if(!hit&&(x.needs||[]).some(t=>String(t).includes("/research/"+slug)))hit={to:f.id,from:x.from};
+        if(!hit)continue;
+        const br=hit.from==w?(it.upgradeBranches||[]):((await callTool("get_requirements",{item:hit.from,language:lang},nid())).upgradeBranches||[]);
+        const b=br.find(x=>x.to&&x.to.id==hit.to);
+        if(b&&b.cost&&b.cost.length){e.c=b.cost.map(x=>[x.id,x.name,x.quantity]);break}
+      }
+      st[g.id]=e;
+    }catch(x){}
+  }
+  try{localStorage.setItem("lt_st",JSON.stringify(st))}catch(x){}
+  for(const g of rs){
+    const items=[];
+    for(const [id,nm,q] of ((st[g.id]||{}).c||[])){
+      if(inv[id]===undefined){
+        try{const d=await callTool("get_my_inventory",{query:id,limit:5,language:lang},nid());const x=(d.items||[]).find(i=>i.id==id);inv[id]=x?x.count:0}catch(x){inv[id]=0}
+      }
+      items.push([id,nm,q,inv[id],Math.max(0,q-inv[id]),""]);
+    }
+    if(items.length)out.push({c:"a",s:1,items});
+  }
+  return out;
+}
 /* Onglets : p Projets, a Amplification, b Blueprint, m Meubles, q Quêtes */
 function cat(g){
   const k=g.kind,u=g.url||"",id=g.id||"";
@@ -168,7 +205,8 @@ async function sync(){
     const n2={};
     if(l2&&l2!=l1){try{(await fetchNeeds(l2)).forEach(g=>(g.items||[]).forEach(i=>{n2[i.id]=i.name}))}catch(e){}}
     const tasks=await fetchTasks(g1,l1);
-    D={v:2,groups:conv(g1,n2),tasks,t:Date.now()};
+    const ux=await fetchUnlock(g1,l1);
+    D={v:2,groups:conv(g1,n2).concat(ux),tasks,t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
     stamp();ok=true;
   }catch(e){
