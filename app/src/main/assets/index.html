@@ -37,10 +37,10 @@ main{flex:1;overflow:auto;padding:0 14px 16px}
 .im b{font-size:34px;color:var(--mut)}
 .im img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--pan);pointer-events:none}
 .ct{position:absolute;right:5px;top:5px;background:rgba(0,0,0,.75);color:var(--tx);font-weight:700;font-size:21px;line-height:1.1;padding:3px 9px;border-radius:9px;font-variant-numeric:tabular-nums}
-.ok .ct{color:var(--ok)}.rd .ct,.rd .nm,.rd .n2,.sum.rd{color:var(--err)}
+.ok{opacity:.55}.ok .ct{color:var(--ok)}.rd .ct,.rd .nm,.rd .n2,.sum.rd{color:var(--err)}
 .td.rd,.td.rd b,.td.rd div{color:var(--err)}
 .nm{font-size:12.5px;margin-top:4px;line-height:1.2;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.n2{font-size:11px;margin-top:1px;line-height:1.2;text-align:center;color:var(--mut);opacity:.85;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.n2{font-size:11px;margin-top:1px;line-height:1.2;text-align:center;color:var(--mut);opacity:.7;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .ph{opacity:.25}
 .ghost{position:fixed;z-index:50;pointer-events:none;margin:0;opacity:.92;transform:scale(1.06);box-shadow:0 6px 18px rgba(0,0,0,.6)}
 .empty{text-align:center;color:var(--mut);padding:36px 10px}
@@ -66,7 +66,7 @@ let S={};try{S=JSON.parse(localStorage.getItem("lt_cfg")||"{}")}catch(e){}
 if(S.show===undefined)S.show=(S.hide===false);
 let D={groups:[],tasks:[],t:0};
 try{const x=JSON.parse(localStorage.getItem("lt_data")||"null");if(x&&x.v===2)D=x}catch(e){}
-let V="main",MS="",busy=false;
+let V="main",MS="",busy=false,AG=0;
 function save(){try{localStorage.setItem("lt_cfg",JSON.stringify(S))}catch(e){}}
 
 /* --- Réseau : dans l'APK, la passerelle native contourne les blocages CORS --- */
@@ -134,6 +134,17 @@ async function fetchTasks(gs,lang){
     out.push({n:g.name,o});
   }
   return out;
+}
+/* Noms en langue secondaire pour les objets qui n'en ont pas (gardés en mémoire) */
+async function fillNames(gs,l2){
+  let c={};try{c=JSON.parse(localStorage.getItem("lt_n2")||"{}")}catch(e){}
+  const m=c[l2]||(c[l2]={});let k=700;
+  for(const g of gs)for(const it of g.items){
+    if(it[5])continue;
+    if(!m[it[0]]){try{const d=await callTool("get_item",{id:it[0],language:l2},k++);if(d&&d.name)m[it[0]]=d.name}catch(e){}}
+    if(m[it[0]])it[5]=m[it[0]];
+  }
+  try{localStorage.setItem("lt_n2",JSON.stringify(c))}catch(e){}
 }
 /* Étapes de projet sans objets (missions) : projets en cours, étape actuelle et suivantes */
 function reqText(x){
@@ -223,7 +234,7 @@ function conv(gs,n2){
     return{c,s:g.kind=="research"?0:g.kind=="upgrade"?1:(c=="w"?3:2),b:blk(g),items:it.map(i=>[i.id,i.name,i.needed||0,i.owned||0,i.missing||0,n2[i.id]||""])};
   }).filter(Boolean);
 }
-function status(t,e){const s=$("#st");s.textContent=t;s.className=e?"e":""}
+function status(t,e){const s=$("#st");s.textContent=t;s.className=e?"e":"";AG=0}
 function setBusy(b){const s=$("#sync");s.disabled=b;s.innerHTML=b?'<span class="sp"></span>Synchroniser':"Synchroniser"}
 async function sync(){
   if(busy)return false;
@@ -239,7 +250,9 @@ async function sync(){
     const tasks=await fetchTasks(g1,l1);
     const pj=await fetchProjects(l1);
     const ux=await fetchUnlock(g1,l1);
-    D={v:2,groups:conv(g1,n2).concat(ux),tasks,pj,t:Date.now()};
+    const cg=conv(g1,n2).concat(ux);
+    if(l2&&l2!=l1){try{await fillNames(cg,l2)}catch(e){}}
+    D={v:2,groups:cg,tasks,pj,t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
     stamp();ok=true;
   }catch(e){
@@ -257,8 +270,9 @@ function ago(){
   if(m<60)return "Mis à jour il y a "+m+" minutes";
   return "Mis à jour il y a "+h+(h==1?" heure":" heures");
 }
-function stamp(){status(D.t?ago():"")}
-setInterval(()=>{if(V=="main"&&!busy&&/^Mis à jour/.test($("#st").textContent))stamp()},20000);
+function stamp(){status(D.t?ago():"");AG=D.t?1:0}
+function tickAgo(){if(AG&&D.t&&!busy){const s=$("#st"),x=ago();if(s.textContent!=x)s.textContent=x}}
+setInterval(tickAgo,10000);
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
@@ -269,13 +283,14 @@ function tile(n,red){
 function main(v){
   /* Une entrée par objet et par situation : Amplification = par section et par état (accessible / bloqué) ;
      autres onglets = par section pour l'accessible, une seule zone en bas pour le bloqué. */
-  const E={},R={};
+  const E={},R={},N2={};
+  D.groups.forEach(g=>g.items.forEach(i=>{if(i[5])N2[i[0]]=i[5]}));
   D.groups.filter(g=>S.on[g.c]).forEach(g=>{
     const isA=g.c=="a",st=isA?0:(g.s==null?2:g.s),bot=!!g.b;
     g.items.forEach(([id,nm,need,own,miss,nm2])=>{
       R[id]=Math.max(R[id]||0,own);
-      const k=id+"|"+(bot?"x":st);
-      const n=E[k]||(E[k]={id,nm,nm2:nm2||"",need:0,own:0,miss:0,s:bot?9:st,bk:!!g.b,bot});
+      const k=id+"|"+(bot?"x":"a");
+      const n=E[k]||(E[k]={id,nm,nm2:nm2||N2[id]||"",need:0,own:0,miss:0,s:bot?9:0,bk:!!g.b,bot});
       n.need+=need;
     });
   });
@@ -304,11 +319,11 @@ function main(v){
     const pTop=pjs.filter(c=>c.cur),pBlk=pjs.filter(c=>!c.cur);
     if(pTop.length)h+='<div class="todo">'+pTop.map(pc).join("")+'</div>';
     if(tileOn){
-      const sec=[["Étape suivante",0],["Projets et quêtes",2],["Atelier",3]].map(([l,k])=>[l,ordr(a.filter(n=>!n.bot&&n.s==k))]).filter(x=>x[1].length);
+      const sec=ordr(a.filter(n=>!n.bot));
       const bt=ordr(a.filter(n=>n.bot));
       if(!sec.length&&!bt.length&&!pBlk.length){if(!pTop.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>'}
       else{
-        h+=sec.map(([l,arr])=>(sec.length>1?'<div class="sum sc">'+l+'</div>':'')+'<div class="grid">'+arr.map(n=>tile(n,0)).join("")+'</div>').join("");
+        if(sec.length)h+='<div class="grid">'+sec.map(n=>tile(n,0)).join("")+'</div>';
         if(bt.length||pBlk.length)h+='<div class="sum rd sc">Objets bloqués par une étape préalable.</div>'+(pBlk.length?'<div class="todo">'+pBlk.map(pc).join("")+'</div>':'')+(bt.length?'<div class="grid">'+bt.map(n=>tile(n,1)).join("")+'</div>':'');
       }
     }
@@ -400,7 +415,7 @@ function render(){
 }
 $("#sync").onclick=()=>{sync()};
 $("#gear").onclick=()=>{V="cfg";render()};
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){awake();if(S.userKey&&Date.now()-(D.t||0)>60000)sync()}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){awake();tickAgo();if(S.userKey&&Date.now()-(D.t||0)>60000)sync()}});
 awake();
 if(!S.userKey)V="cfg";
 render();stamp();
