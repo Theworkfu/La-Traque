@@ -37,7 +37,7 @@ main{flex:1;overflow:auto;padding:0 14px 16px}
 .im b{font-size:34px;color:var(--mut)}
 .im img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--pan);pointer-events:none}
 .ct{position:absolute;right:5px;top:5px;background:rgba(0,0,0,.75);color:var(--tx);font-weight:700;font-size:21px;line-height:1.1;padding:3px 9px;border-radius:9px;font-variant-numeric:tabular-nums}
-.ok{opacity:.55}.ok .ct{color:var(--ok)}.rd .ct,.rd .nm,.rd .n2,.sum.rd{color:var(--err)}
+.ok .ct{color:var(--ok)}.rd .ct,.rd .nm,.rd .n2,.sum.rd{color:var(--err)}
 .td.rd,.td.rd b,.td.rd div{color:var(--err)}
 .nm{font-size:12.5px;margin-top:4px;line-height:1.2;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .n2{font-size:11px;margin-top:1px;line-height:1.2;text-align:center;color:var(--mut);opacity:.85;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
@@ -199,6 +199,7 @@ async function fetchUnlock(gs,lang){
 /* Bloqué par une étape préalable : étape à venir (next:false), ou recherche/amélioration qui attend le niveau d'une station */
 function blk(g){
   if(g.next===false)return true;
+  if(g.kind=="quest"&&g.state=="not_started")return true;
   if(g.kind=="research"||g.kind=="upgrade")return (g.beforeCrafting||[]).some(b=>b.kind=="station"&&b.state=="unmet");
   return false;
 }
@@ -240,7 +241,7 @@ async function sync(){
     const ux=await fetchUnlock(g1,l1);
     D={v:2,groups:conv(g1,n2).concat(ux),tasks,pj,t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
-    stamp();ok=true;if(S.vib)buzz();
+    stamp();ok=true;
   }catch(e){
     const m={401:"Clé refusée : vérifie ta clé personnelle.",403:"Droits insuffisants pour cette clé.",429:"Trop de requêtes : réessaie dans quelques minutes."}[e.status];
     status(m||("Échec de la synchronisation ("+(e.status||e.message||"réseau")+")."),1);
@@ -258,7 +259,6 @@ function ago(){
 }
 function stamp(){status(D.t?ago():"")}
 setInterval(()=>{if(V=="main"&&!busy&&/^Mis à jour/.test($("#st").textContent))stamp()},20000);
-function buzz(){try{if(window.NativeHttp&&typeof NativeHttp.vibrate!="undefined"){NativeHttp.vibrate(400);return}navigator.vibrate&&navigator.vibrate(400)}catch(e){}}
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
@@ -372,7 +372,6 @@ function cfg(v){
   <div class="f"><span>Langue principale</span><select id="lg"><option value="fr">Français</option><option value="en">Anglais</option></select></div>
   <div class="f"><span>Langue secondaire</span><select id="lg2"></select></div>
   <label class="t"><input type="checkbox" id="aw" ${S.awake?"checked":""}>Garder l’écran allumé</label>
-  <label class="t"><input type="checkbox" id="vb" ${S.vib?"checked":""}>Vibration lorsque synchronisé</label>
   <label class="t"><input type="checkbox" id="sh" ${S.show?"checked":""}>Afficher les objets déjà collectés</label>
   <button id="ro" style="width:100%">Réinitialiser l’ordre des objets</button>
   <div class="row"><button class="p" id="sv">Enregistrer les réglages</button><button id="bk">Retour</button></div>`;
@@ -383,7 +382,7 @@ function cfg(v){
   $("#bk").onclick=()=>{V="main";render();stamp()};
   $("#sv").onclick=async()=>{
     const k=S.userKey,l=S.lang||"fr",l2=S.lang2||"";
-    S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.lang2=$("#lg2").value;S.awake=$("#aw").checked;S.vib=$("#vb").checked;S.show=$("#sh").checked;
+    S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.lang2=$("#lg2").value;S.awake=$("#aw").checked;S.show=$("#sh").checked;
     save();awake();
     if(!(S.userKey!==k||S.lang!==l||S.lang2!==l2||!D.t)){V="main";render();stamp();return}
     const b=$("#sv");b.disabled=true;$("#bk").disabled=true;
