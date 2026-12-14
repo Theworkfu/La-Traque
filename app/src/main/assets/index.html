@@ -10,23 +10,28 @@
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
 body{background:var(--bg);color:var(--tx);font:16px/1.35 Bahnschrift,"Segoe UI",Roboto,sans-serif;max-width:560px;margin:auto;display:flex;flex-direction:column}
-header{display:flex;align-items:center;gap:8px;padding:12px 14px 6px}
-h1{font-size:20px;flex:1}
+header{flex:none;display:flex;align-items:flex-start;gap:10px;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px 8px;background:var(--bg);border-bottom:1px solid var(--bd)}
+.hr{margin-left:auto;width:150px;display:flex;flex-direction:column;gap:6px}
+.top{display:flex;align-items:center;justify-content:space-between}
+.logo{width:44px;height:44px;border-radius:10px;object-fit:cover;display:block}
 button{font:inherit;color:var(--tx);background:var(--pan2);border:1px solid var(--bd);border-radius:10px;padding:8px 12px}
 button:disabled{opacity:.75}
 button.p{background:var(--ok);color:#06231f;border-color:var(--ok);font-weight:700}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ok)}
 .sp{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:rot .7s linear infinite;vertical-align:-2px;margin-right:7px}
 @keyframes rot{to{transform:rotate(360deg)}}
-#st{font-size:12px;color:var(--mut);padding:0 14px 8px;min-height:18px}
+#st{font-size:12px;line-height:1.25;color:var(--mut);min-height:15px}
 #st.e{color:var(--err)}
 main{flex:1;overflow:auto;padding:0 14px 16px}
-.tg{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:10px}
-.tg button{border:2px solid var(--bd);background:var(--pan);padding:11px 2px;font-weight:700;font-size:14px}
-.tg button[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#06231f}
+.tg{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.tb{display:flex;align-items:center;gap:8px;text-align:left;border:2px solid var(--bd);background:var(--pan);padding:5px 10px;font-weight:700;font-size:13.5px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+.tb svg{width:18px;height:18px;flex:none}
+.tb[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#06231f}
+.ic{position:absolute;left:5px;bottom:5px;display:flex;gap:4px;background:rgba(0,0,0,.65);color:var(--tx);border-radius:7px;padding:3px 5px;pointer-events:none}
+.ic svg{width:14px;height:14px;display:block}
 .sum{color:var(--mut);font-size:13px;margin-bottom:8px}
 .todo{margin-bottom:12px}
-.td{background:var(--pan);border:1px solid var(--bd);border-radius:10px;padding:9px 12px;margin-bottom:8px;font-size:14px}
+.td{position:relative;background:var(--pan);border:1px solid var(--bd);border-radius:10px;padding:9px 12px 34px;margin-bottom:8px;font-size:14px}
 .td b{display:block;margin-bottom:2px}
 .td div{color:var(--tx);font-size:14px}
 .sc{margin:14px 0 6px}
@@ -54,8 +59,7 @@ label.t input{width:auto}
 </style>
 </head>
 <body>
-<header><h1>La Traque</h1><button class="p" id="sync">Synchroniser</button><button id="gear" aria-label="Réglages">⚙</button></header>
-<div id="st"></div>
+<header><div class="tg" id="tg"></div><div class="hr"><div class="top"><img class="logo" alt="La Traque" src="data:image/jpeg;base64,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"><button id="gear" aria-label="Réglages">⚙</button></div><button class="p" id="sync">Synchroniser</button><div id="st"></div></div></header>
 <main id="v"></main>
 <script>
 const $=s=>document.querySelector(s);
@@ -63,10 +67,11 @@ const LN={fr:"Français",en:"Anglais"};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let S={};try{S=JSON.parse(localStorage.getItem("lt_cfg")||"{}")}catch(e){}
 {const o=S.on||{};S.on={p:o.p!==undefined?o.p:true,a:o.a!==undefined?o.a:(o.r!==undefined?o.r:true),q:!!o.q,w:!!o.w}}
+{const d=["w","p","a","q"],t=[...new Set(Array.isArray(S.tabs)?S.tabs.filter(k=>d.includes(k)):[])];d.forEach(k=>{if(!t.includes(k))t.push(k)});S.tabs=t}
 if(S.show===undefined)S.show=(S.hide===false);
 let D={groups:[],tasks:[],t:0};
 try{const x=JSON.parse(localStorage.getItem("lt_data")||"null");if(x&&x.v===2)D=x}catch(e){}
-let V="main",MS="",busy=false,AG=0;
+let V="main",MS="",busy=false,AG=0,noClick=0;
 function save(){try{localStorage.setItem("lt_cfg",JSON.stringify(S))}catch(e){}}
 
 /* --- Réseau : dans l'APK, la passerelle native contourne les blocages CORS --- */
@@ -276,21 +281,31 @@ setInterval(tickAgo,60000);
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
-const TABS=[["w","Atelier"],["p","Projets"],["a","Amplification"],["q","Quêtes"]];
+const TL={w:"Atelier",p:"Projets",a:"Amplification",q:"Quêtes"};
+const sv=x=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+x+'</svg>';
+const IC={
+  w:sv('<path d="M13.6 4.05 19.95 10.41 16.4 13.95 10.05 7.59Z"/><path d="M4.5 19.5 13.2 10.8"/>'),
+  p:sv('<path d="M12 3.5 21.5 20H2.5Z"/><path d="M8.7 16.5 12 11l3.3 5.5"/>'),
+  q:sv('<path d="M12 2.5 21.5 12 12 21.5 2.5 12Z"/><path d="M12 8l4 4-4 4-4-4Z" fill="currentColor"/>'),
+  a:sv('<rect x="3" y="5.5" width="18" height="5.5" rx="1.2"/><path d="M7.5 11 5.5 19.5H10l1.4-5h4.1V11"/>')
+};
+function tabsHtml(){return S.tabs.map(k=>'<button class="tb" data-c="'+k+'" aria-pressed="'+!!S.on[k]+'">'+IC[k]+'<span>'+TL[k]+'</span></button>').join("")}
+function icons(a){return '<span class="ic">'+a.slice().sort((x,y)=>S.tabs.indexOf(x)-S.tabs.indexOf(y)).map(k=>IC[k]).join("")+'</span>'}
 function tile(n,red){
-  return '<div class="it'+(n.miss?'':' ok')+(red?' rd':'')+'" data-id="'+n.id+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span></div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>';
+  return '<div class="it'+(n.miss?'':' ok')+(red?' rd':'')+'" data-id="'+n.id+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span>'+icons(n.tb)+'</div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>';
 }
 function main(v){
   /* Une entrée par objet et par situation : Amplification = par section et par état (accessible / bloqué) ;
      autres onglets = par section pour l'accessible, une seule zone en bas pour le bloqué. */
-  const E={},R={},N2={},PR={w:0,p:1,a:2,q:3};
+  const E={},R={},N2={},PR={};S.tabs.forEach((k,i)=>PR[k]=i);
   D.groups.forEach(g=>g.items.forEach(i=>{if(i[5])N2[i[0]]=i[5]}));
   D.groups.filter(g=>S.on[g.c]).forEach(g=>{
     const isA=g.c=="a",st=isA?0:(g.s==null?2:g.s),bot=!!g.b;
     g.items.forEach(([id,nm,need,own,miss,nm2])=>{
       R[id]=Math.max(R[id]||0,own);
       const k=id+"|"+(bot?"x":"a");
-      const n=E[k]||(E[k]={id,nm,nm2:nm2||N2[id]||"",need:0,own:0,miss:0,s:bot?9:0,bk:!!g.b,bot,pr:9});
+      const n=E[k]||(E[k]={id,nm,nm2:nm2||N2[id]||"",need:0,own:0,miss:0,s:bot?9:0,bk:!!g.b,bot,pr:9,tb:[]});
+      if(!n.tb.includes(g.c))n.tb.push(g.c);
       n.need+=need;n.pr=Math.min(n.pr,PR[g.c]);
     });
   });
@@ -308,14 +323,14 @@ function main(v){
   };
   const any=Object.values(S.on).some(Boolean);
   const tileOn=["p","a","w","q"].some(k=>S.on[k]);
-  let h='<div class="tg" id="tg">'+TABS.map(([k,l])=>'<button data-c="'+k+'" aria-pressed="'+!!S.on[k]+'">'+l+'</button>').join("")+'</div>';
+  let h='';
   if(!any)h+='<div class="empty">Coche au moins un bouton.</div>';
   else if(!D.t)h+='<div class="empty">Aucune donnée. Appuie sur Synchroniser.</div>';
   else{
     /* 1. missions en raid, pleine largeur, en haut */
-    if(S.on.a&&(D.tasks||[]).length)h+='<div class="grid todo">'+D.tasks.map(t=>'<div><div class="im mm">'+esc((t.o||[]).length?t.o.join(" · "):t.n)+'</div></div>').join("")+'</div>';
+    if(S.on.a&&(D.tasks||[]).length)h+='<div class="todo">'+D.tasks.map(t=>'<div class="td">'+esc((t.o||[]).length?t.o.join(" · "):t.n)+icons(["a"])+'</div>').join("")+'</div>';
     const pjs=S.on.p?(D.pj||[]):[];
-    const pc=c=>'<div class="td'+(c.cur?'':' rd')+'"><b>'+esc(c.n+' · étape '+c.ph+' : '+c.pn)+'</b>'+c.r.map(t=>'<div>'+esc(t)+'</div>').join("")+'</div>';
+    const pc=c=>'<div class="td'+(c.cur?'':' rd')+'"><b>'+esc(c.n+' · étape '+c.ph+' : '+c.pn)+'</b>'+c.r.map(t=>'<div>'+esc(t)+'</div>').join("")+icons(["p"])+'</div>';
     const pTop=pjs.filter(c=>c.cur),pBlk=pjs.filter(c=>!c.cur);
     if(pTop.length)h+='<div class="todo">'+pTop.map(pc).join("")+'</div>';
     if(tileOn){
@@ -329,7 +344,6 @@ function main(v){
     }
   }
   v.innerHTML=h;
-  $("#tg").onclick=e=>{const c=e.target.dataset.c;if(c){S.on[c]=!S.on[c];save();render()}};
 }
 
 /* --- Déplacer les objets : appui long puis glisser --- */
@@ -345,24 +359,27 @@ function dstart(){
 }
 function dplace(){
   gh.style.left=(px-offX)+"px";gh.style.top=(py-offY)+"px";
-  const t=document.elementFromPoint(px,py),it=t&&t.closest&&t.closest(".grid .it");
+  const t=document.elementFromPoint(px,py),it=t&&t.closest&&t.closest(".grid .it, #tg .tb");
   if(it&&it!==dr&&it.parentNode===gEl){const k=[...gEl.children];k.indexOf(dr)<k.indexOf(it)?it.after(dr):it.before(dr)}
 }
 function dtick(){
   const v=$("#v"),r=v.getBoundingClientRect();
-  if(py<r.top+70)v.scrollTop-=14;else if(py>r.bottom-70)v.scrollTop+=14;
+  if(gEl&&gEl.id!="tg"){if(py<r.top+70)v.scrollTop-=14;else if(py>r.bottom-70)v.scrollTop+=14}
   dplace();
 }
 function dend(){
   clearTimeout(tm);cand=null;
   if(!dr)return;
   clearInterval(iv);dr.classList.remove("ph");gh.remove();$("#v").style.overflow="";
-  if(gEl.isConnected){S.ord=[...gEl.children].map(c=>c.dataset.id);save()}
+  if(gEl.isConnected){
+    if(gEl.id=="tg"){S.tabs=[...gEl.children].map(c=>c.dataset.c);S.ord=[];noClick=Date.now()+500;save();render()}
+    else{S.ord=[...gEl.children].map(c=>c.dataset.id);save()}
+  }
   dr=gh=null;
 }
 document.addEventListener("pointerdown",e=>{
   if(dr||e.button>0)return;
-  const t=e.target.closest&&e.target.closest(".grid .it");if(!t)return;
+  const t=e.target.closest&&e.target.closest(".grid .it, #tg .tb");if(!t)return;
   cand=t;sx=px=e.clientX;sy=py=e.clientY;clearTimeout(tm);tm=setTimeout(dstart,400);
 });
 document.addEventListener("pointermove",e=>{
@@ -373,7 +390,7 @@ document.addEventListener("pointermove",e=>{
 document.addEventListener("pointerup",dend);
 document.addEventListener("pointercancel",dend);
 document.addEventListener("touchmove",e=>{if(dr)e.preventDefault()},{passive:false});
-document.addEventListener("contextmenu",e=>{if(e.target.closest&&e.target.closest(".grid"))e.preventDefault()});
+document.addEventListener("contextmenu",e=>{if(e.target.closest&&e.target.closest(".grid, #tg"))e.preventDefault()});
 
 /* --- Réglages --- */
 function fl2(cur){
@@ -410,9 +427,12 @@ function render(){
   const c=V=="cfg";
   $("#gear").style.display=c?"none":"";
   $("#sync").style.display=c?"none":"";
+  $("#tg").style.display=c?"none":"";
+  if(!c)$("#tg").innerHTML=tabsHtml();
   const v=$("#v");
   c?cfg(v):main(v);
 }
+$("#tg").onclick=e=>{const b=e.target.closest&&e.target.closest(".tb");if(!b||Date.now()<noClick)return;const c=b.dataset.c;S.on[c]=!S.on[c];save();render()};
 $("#sync").onclick=()=>{sync()};
 $("#gear").onclick=()=>{V="cfg";render()};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){awake();tickAgo();if(S.userKey&&Date.now()-(D.t||0)>60000)sync()}});
