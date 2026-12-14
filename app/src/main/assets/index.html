@@ -37,7 +37,7 @@ main{flex:1;overflow:auto;padding:0 14px 16px}
 .im b{font-size:34px;color:var(--mut)}
 .im img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--pan);pointer-events:none}
 .ct{position:absolute;right:5px;top:5px;background:rgba(0,0,0,.75);color:var(--tx);font-weight:700;font-size:21px;line-height:1.1;padding:3px 9px;border-radius:9px;font-variant-numeric:tabular-nums}
-.ok{opacity:.55}.ok .ct{color:var(--ok)}.rd .nm,.rd .n2,.sum.rd{color:var(--rd)}
+.rd .ct{color:var(--rd)}.ok{opacity:.55}.ok .ct{color:var(--ok)}.rd .nm,.rd .n2,.sum.rd{color:var(--rd)}
 .td.rd,.td.rd b,.td.rd div{color:var(--rd)}
 .nm{font-size:12.5px;margin-top:4px;line-height:1.2;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .n2{font-size:11px;margin-top:1px;line-height:1.2;text-align:center;color:var(--mut);opacity:.7;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
@@ -276,22 +276,22 @@ setInterval(tickAgo,60000);
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
-const TABS=[["p","Projets"],["a","Amplification"],["w","Atelier"],["q","Quêtes"]];
+const TABS=[["w","Atelier"],["p","Projets"],["a","Amplification"],["q","Quêtes"]];
 function tile(n,red){
   return '<div class="it'+(n.miss?'':' ok')+(red?' rd':'')+'" data-id="'+n.id+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span></div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>';
 }
 function main(v){
   /* Une entrée par objet et par situation : Amplification = par section et par état (accessible / bloqué) ;
      autres onglets = par section pour l'accessible, une seule zone en bas pour le bloqué. */
-  const E={},R={},N2={};
+  const E={},R={},N2={},PR={w:0,p:1,a:2,q:3};
   D.groups.forEach(g=>g.items.forEach(i=>{if(i[5])N2[i[0]]=i[5]}));
   D.groups.filter(g=>S.on[g.c]).forEach(g=>{
     const isA=g.c=="a",st=isA?0:(g.s==null?2:g.s),bot=!!g.b;
     g.items.forEach(([id,nm,need,own,miss,nm2])=>{
       R[id]=Math.max(R[id]||0,own);
       const k=id+"|"+(bot?"x":"a");
-      const n=E[k]||(E[k]={id,nm,nm2:nm2||N2[id]||"",need:0,own:0,miss:0,s:bot?9:0,bk:!!g.b,bot});
-      n.need+=need;
+      const n=E[k]||(E[k]={id,nm,nm2:nm2||N2[id]||"",need:0,own:0,miss:0,s:bot?9:0,bk:!!g.b,bot,pr:9});
+      n.need+=need;n.pr=Math.min(n.pr,PR[g.c]);
     });
   });
   /* Le stock est attribué d'abord aux besoins accessibles, puis aux bloqués */
@@ -302,9 +302,9 @@ function main(v){
   if(!S.show)a=a.filter(n=>n.miss>0);
   const ix={};(S.ord||[]).forEach((id,i)=>ix[id]=i);
   const ordr=arr=>{
-    arr=arr.slice().sort((x,y)=>y.miss-x.miss||x.nm.localeCompare(y.nm,"fr"));
+    arr=arr.slice().sort((x,y)=>(x.pr-y.pr)||(y.miss-x.miss)||x.nm.localeCompare(y.nm,"fr"));
     if(S.ord&&S.ord.length)arr=arr.map((n,i)=>[n,i]).sort((x,y)=>{const p=ix[x[0].id]!=null?ix[x[0].id]:1e9,q=ix[y[0].id]!=null?ix[y[0].id]:1e9;return p-q||x[1]-y[1]}).map(x=>x[0]);
-    return arr.filter(n=>!n.bk).concat(arr.filter(n=>n.bk));
+    return arr.filter(n=>n.miss>0).concat(arr.filter(n=>!(n.miss>0)));
   };
   const any=Object.values(S.on).some(Boolean);
   const tileOn=["p","a","w","q"].some(k=>S.on[k]);
