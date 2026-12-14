@@ -193,7 +193,7 @@ async function fetchUnlock(gs,lang){
       }
       items.push([id,nm,q,inv[id],Math.max(0,q-inv[id]),""]);
     }
-    if(items.length)out.push({c:"a",s:1,b:blk(g),items});
+    if(items.length)out.push({c:"a",s:1,b:true,items});
   }
   return out;
 }
