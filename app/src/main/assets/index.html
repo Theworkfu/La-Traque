@@ -39,8 +39,6 @@ main{flex:1;overflow:auto;padding:0 14px 16px}
 .ct{position:absolute;right:5px;top:5px;background:rgba(0,0,0,.75);color:var(--tx);font-weight:700;font-size:21px;line-height:1.1;padding:3px 9px;border-radius:9px;font-variant-numeric:tabular-nums}
 .ok{opacity:.55}.ok .ct{color:var(--ok)}.rd .ct,.rd .nm,.rd .n2,.sum.rd{color:var(--err)}
 .td.rd,.td.rd b,.td.rd div{color:var(--err)}
-.sepl{border-top:1px solid var(--mut);margin:18px 0 10px}
-.bl{opacity:.35}
 .nm{font-size:12.5px;margin-top:4px;line-height:1.2;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .n2{font-size:11px;margin-top:1px;line-height:1.2;text-align:center;color:var(--mut);opacity:.85;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .ph{opacity:.25}
@@ -260,13 +258,13 @@ function ago(){
 }
 function stamp(){status(D.t?ago():"")}
 setInterval(()=>{if(V=="main"&&!busy&&/^Mis à jour/.test($("#st").textContent))stamp()},20000);
-function buzz(){try{navigator.vibrate&&navigator.vibrate(150)}catch(e){}}
+function buzz(){try{if(window.NativeHttp&&typeof NativeHttp.vibrate!="undefined"){NativeHttp.vibrate(400);return}navigator.vibrate&&navigator.vibrate(400)}catch(e){}}
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
 const TABS=[["p","Projets"],["a","Amplification"],["w","Atelier"],["q","Quêtes"]];
 function tile(n,red){
-  return '<div class="it'+(n.miss?'':' ok')+(red?' rd':'')+(S.blk&&n.bk?' bl':'')+'" data-id="'+n.id+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span></div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>';
+  return '<div class="it'+(n.miss?'':' ok')+(red?' rd':'')+'" data-id="'+n.id+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span></div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>';
 }
 function main(v){
   /* Une entrée par objet et par situation : Amplification = par section et par état (accessible / bloqué) ;
@@ -302,14 +300,16 @@ function main(v){
     /* 1. missions en raid, pleine largeur, en haut */
     if(S.on.a&&(D.tasks||[]).length)h+='<div class="grid todo">'+D.tasks.map(t=>'<div><div class="im mm">'+esc((t.o||[]).length?t.o.join(" · "):t.n)+'</div></div>').join("")+'</div>';
     const pjs=S.on.p?(D.pj||[]):[];
-    if(pjs.length)h+='<div class="todo">'+pjs.map(c=>'<div class="td'+(S.blk&&!c.cur?' bl':'')+(!c.cur?' rd':'')+'"><b>'+esc(c.n+' · étape '+c.ph+' : '+c.pn)+'</b>'+c.r.map(t=>'<div>'+esc(t)+'</div>').join("")+'</div>').join("")+'</div>';
+    const pc=c=>'<div class="td'+(c.cur?'':' rd')+'"><b>'+esc(c.n+' · étape '+c.ph+' : '+c.pn)+'</b>'+c.r.map(t=>'<div>'+esc(t)+'</div>').join("")+'</div>';
+    const pTop=pjs.filter(c=>c.cur),pBlk=pjs.filter(c=>!c.cur);
+    if(pTop.length)h+='<div class="todo">'+pTop.map(pc).join("")+'</div>';
     if(tileOn){
       const sec=[["Étape suivante",0],["Projets et quêtes",2],["Atelier",3]].map(([l,k])=>[l,ordr(a.filter(n=>!n.bot&&n.s==k))]).filter(x=>x[1].length);
       const bt=ordr(a.filter(n=>n.bot));
-      if(!sec.length&&!bt.length){if(!pjs.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>'}
+      if(!sec.length&&!bt.length&&!pBlk.length){if(!pTop.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>'}
       else{
         h+=sec.map(([l,arr])=>(sec.length>1?'<div class="sum sc">'+l+'</div>':'')+'<div class="grid">'+arr.map(n=>tile(n,0)).join("")+'</div>').join("");
-        if(bt.length)h+=(sec.length?'<div class="sepl"></div>':'')+'<div class="sum rd">Objets bloqués par une étape préalable.</div><div class="grid">'+bt.map(n=>tile(n,1)).join("")+'</div>';
+        if(bt.length||pBlk.length)h+='<div class="sum rd sc">Objets bloqués par une étape préalable.</div>'+(pBlk.length?'<div class="todo">'+pBlk.map(pc).join("")+'</div>':'')+(bt.length?'<div class="grid">'+bt.map(n=>tile(n,1)).join("")+'</div>':'');
       }
     }
   }
@@ -373,7 +373,6 @@ function cfg(v){
   <div class="f"><span>Langue secondaire</span><select id="lg2"></select></div>
   <label class="t"><input type="checkbox" id="aw" ${S.awake?"checked":""}>Garder l’écran allumé</label>
   <label class="t"><input type="checkbox" id="vb" ${S.vib?"checked":""}>Vibration lorsque synchronisé</label>
-  <label class="t"><input type="checkbox" id="bl" ${S.blk?"checked":""}>Estomper les besoins bloqués par une étape préalable</label>
   <label class="t"><input type="checkbox" id="sh" ${S.show?"checked":""}>Afficher les objets déjà collectés</label>
   <button id="ro" style="width:100%">Réinitialiser l’ordre des objets</button>
   <div class="row"><button class="p" id="sv">Enregistrer les réglages</button><button id="bk">Retour</button></div>`;
@@ -384,7 +383,7 @@ function cfg(v){
   $("#bk").onclick=()=>{V="main";render();stamp()};
   $("#sv").onclick=async()=>{
     const k=S.userKey,l=S.lang||"fr",l2=S.lang2||"";
-    S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.lang2=$("#lg2").value;S.awake=$("#aw").checked;S.vib=$("#vb").checked;S.show=$("#sh").checked;S.blk=$("#bl").checked;
+    S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.lang2=$("#lg2").value;S.awake=$("#aw").checked;S.vib=$("#vb").checked;S.show=$("#sh").checked;
     save();awake();
     if(!(S.userKey!==k||S.lang!==l||S.lang2!==l2||!D.t)){V="main";render();stamp();return}
     const b=$("#sv");b.disabled=true;$("#bk").disabled=true;
