@@ -37,7 +37,8 @@ main{flex:1;overflow:auto;padding:0 14px 16px}
 .im b{font-size:34px;color:var(--mut)}
 .im img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--pan);pointer-events:none}
 .ct{position:absolute;right:5px;top:5px;background:rgba(0,0,0,.75);color:var(--tx);font-weight:700;font-size:21px;line-height:1.1;padding:3px 9px;border-radius:9px;font-variant-numeric:tabular-nums}
-.ok{opacity:.55}.ok .ct{color:var(--ok)}.rd .ct{color:var(--err)}
+.ok{opacity:.55}.ok .ct{color:var(--ok)}.rd .ct,.rd .nm,.rd .n2,.sum.rd{color:var(--err)}
+.td.rd,.td.rd b,.td.rd div{color:var(--err)}
 .sepl{border-top:1px solid var(--mut);margin:18px 0 10px}
 .bl{opacity:.35}
 .nm{font-size:12.5px;margin-top:4px;line-height:1.2;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
@@ -55,7 +56,7 @@ label.t input{width:auto}
 </style>
 </head>
 <body>
-<header><h1>La Traque</h1><button id="gear" aria-label="Réglages">⚙</button><button class="p" id="sync">Synchroniser</button></header>
+<header><h1>La Traque</h1><button class="p" id="sync">Synchroniser</button><button id="gear" aria-label="Réglages">⚙</button></header>
 <div id="st"></div>
 <main id="v"></main>
 <script>
@@ -241,7 +242,7 @@ async function sync(){
     const ux=await fetchUnlock(g1,l1);
     D={v:2,groups:conv(g1,n2).concat(ux),tasks,pj,t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
-    stamp();ok=true;
+    stamp();ok=true;if(S.vib)buzz();
   }catch(e){
     const m={401:"Clé refusée : vérifie ta clé personnelle.",403:"Droits insuffisants pour cette clé.",429:"Trop de requêtes : réessaie dans quelques minutes."}[e.status];
     status(m||("Échec de la synchronisation ("+(e.status||e.message||"réseau")+")."),1);
@@ -250,7 +251,16 @@ async function sync(){
   if(V=="main")render();
   return ok;
 }
-function stamp(){status(D.t?"À jour · "+new Date(D.t).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}):"")}
+function ago(){
+  const m=Math.floor((Date.now()-D.t)/60000),h=Math.floor(m/60);
+  if(m<1)return "Mis à jour à l’instant";
+  if(m==1)return "Mis à jour il y a 1 minute";
+  if(m<60)return "Mis à jour il y a "+m+" minutes";
+  return "Mis à jour il y a "+h+(h==1?" heure":" heures");
+}
+function stamp(){status(D.t?ago():"")}
+setInterval(()=>{if(V=="main"&&!busy&&/^Mis à jour/.test($("#st").textContent))stamp()},20000);
+function buzz(){try{navigator.vibrate&&navigator.vibrate(150)}catch(e){}}
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
@@ -263,10 +273,10 @@ function main(v){
      autres onglets = par section pour l'accessible, une seule zone en bas pour le bloqué. */
   const E={},R={};
   D.groups.filter(g=>S.on[g.c]).forEach(g=>{
-    const st=g.s==null?2:g.s,isA=g.c=="a",bot=!!g.b&&!isA;
+    const isA=g.c=="a",st=isA?0:(g.s==null?2:g.s),bot=!!g.b;
     g.items.forEach(([id,nm,need,own,miss,nm2])=>{
       R[id]=Math.max(R[id]||0,own);
-      const k=id+"|"+(bot?"x":st+(g.b?"b":"a"));
+      const k=id+"|"+(bot?"x":st);
       const n=E[k]||(E[k]={id,nm,nm2:nm2||"",need:0,own:0,miss:0,s:bot?9:st,bk:!!g.b,bot});
       n.need+=need;
     });
@@ -292,14 +302,14 @@ function main(v){
     /* 1. missions en raid, pleine largeur, en haut */
     if(S.on.a&&(D.tasks||[]).length)h+='<div class="grid todo">'+D.tasks.map(t=>'<div><div class="im mm">'+esc((t.o||[]).length?t.o.join(" · "):t.n)+'</div></div>').join("")+'</div>';
     const pjs=S.on.p?(D.pj||[]):[];
-    if(pjs.length)h+='<div class="todo">'+pjs.map(c=>'<div class="td'+(S.blk&&!c.cur?' bl':'')+'"><b>'+esc(c.n+' · étape '+c.ph+' : '+c.pn)+'</b>'+c.r.map(t=>'<div>'+esc(t)+'</div>').join("")+'</div>').join("")+'</div>';
+    if(pjs.length)h+='<div class="todo">'+pjs.map(c=>'<div class="td'+(S.blk&&!c.cur?' bl':'')+(!c.cur?' rd':'')+'"><b>'+esc(c.n+' · étape '+c.ph+' : '+c.pn)+'</b>'+c.r.map(t=>'<div>'+esc(t)+'</div>').join("")+'</div>').join("")+'</div>';
     if(tileOn){
-      const sec=[["Étape suivante",0],["Débloque la compétence d’arme",1],["Projets et quêtes",2],["Atelier",3]].map(([l,k])=>[l,ordr(a.filter(n=>!n.bot&&n.s==k))]).filter(x=>x[1].length);
+      const sec=[["Étape suivante",0],["Projets et quêtes",2],["Atelier",3]].map(([l,k])=>[l,ordr(a.filter(n=>!n.bot&&n.s==k))]).filter(x=>x[1].length);
       const bt=ordr(a.filter(n=>n.bot));
       if(!sec.length&&!bt.length){if(!pjs.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>'}
       else{
         h+=sec.map(([l,arr])=>(sec.length>1?'<div class="sum sc">'+l+'</div>':'')+'<div class="grid">'+arr.map(n=>tile(n,0)).join("")+'</div>').join("");
-        if(bt.length)h+=(sec.length?'<div class="sepl"></div>':'')+'<div class="sum">Objets bloqués par une étape préalable.</div><div class="grid">'+bt.map(n=>tile(n,1)).join("")+'</div>';
+        if(bt.length)h+=(sec.length?'<div class="sepl"></div>':'')+'<div class="sum rd">Objets bloqués par une étape préalable.</div><div class="grid">'+bt.map(n=>tile(n,1)).join("")+'</div>';
       }
     }
   }
@@ -362,6 +372,7 @@ function cfg(v){
   <div class="f"><span>Langue principale</span><select id="lg"><option value="fr">Français</option><option value="en">Anglais</option></select></div>
   <div class="f"><span>Langue secondaire</span><select id="lg2"></select></div>
   <label class="t"><input type="checkbox" id="aw" ${S.awake?"checked":""}>Garder l’écran allumé</label>
+  <label class="t"><input type="checkbox" id="vb" ${S.vib?"checked":""}>Vibration lorsque synchronisé</label>
   <label class="t"><input type="checkbox" id="bl" ${S.blk?"checked":""}>Estomper les besoins bloqués par une étape préalable</label>
   <label class="t"><input type="checkbox" id="sh" ${S.show?"checked":""}>Afficher les objets déjà collectés</label>
   <button id="ro" style="width:100%">Réinitialiser l’ordre des objets</button>
@@ -373,7 +384,7 @@ function cfg(v){
   $("#bk").onclick=()=>{V="main";render();stamp()};
   $("#sv").onclick=async()=>{
     const k=S.userKey,l=S.lang||"fr",l2=S.lang2||"";
-    S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.lang2=$("#lg2").value;S.awake=$("#aw").checked;S.show=$("#sh").checked;S.blk=$("#bl").checked;
+    S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.lang2=$("#lg2").value;S.awake=$("#aw").checked;S.vib=$("#vb").checked;S.show=$("#sh").checked;S.blk=$("#bl").checked;
     save();awake();
     if(!(S.userKey!==k||S.lang!==l||S.lang2!==l2||!D.t)){V="main";render();stamp();return}
     const b=$("#sv");b.disabled=true;$("#bk").disabled=true;
