@@ -119,7 +119,7 @@ let S={};try{S=JSON.parse(localStorage.getItem("lt_cfg")||"{}")}catch(e){}
 if(S.show===undefined)S.show=(S.hide===false);
 let D={groups:[],tasks:[],t:0};
 try{const x=JSON.parse(localStorage.getItem("lt_data")||"null");if(x&&x.v===2)D=x}catch(e){}
-let V="main",MS="",busy=false,FL=null,noClick=0;
+let V="main",MS="",busy=false,FL=null,NS=0,noClick=0;
 function save(){try{localStorage.setItem("lt_cfg",JSON.stringify(S))}catch(e){}}
 
 /* --- Réseau : dans l'APK, la passerelle native contourne les blocages CORS --- */
@@ -308,15 +308,28 @@ function conv(gs,n2){
 }
 function status(t,e){const s=$("#st");s.textContent=t;s.className=e?"e":""}
 function setBusy(b){$("#sync").classList.toggle("busy",b||!!W);paint()}
+function errMsg(e){
+  const m={401:"Clé refusée : vérifie ta clé personnelle.",403:"Droits insuffisants pour cette clé.",429:"Trop de requêtes : réessaie dans quelques minutes."}[e.status];
+  return m||("Synchronisation échouée ("+(e.status||e.message||"réseau")+")");
+}
+/* Les dates du site : stock lu dans le jeu, progression lue dans le jeu, dernière modification manuelle */
+async function readDates(){
+  const a=await readAr();
+  const d=await callTool("get_my_progress",{section:"skills",language:S.lang||"fr"});
+  const so=(d&&d.source)||{};
+  const g=so.lastGameReading&&so.lastGameReading.at?Date.parse(so.lastGameReading.at):0;
+  const m=so.lastManualEdit&&so.lastManualEdit.at?Date.parse(so.lastManualEdit.at):0;
+  return{ar:Math.max(a||0,g||0),mo:m||0};
+}
 async function sync(){
   if(busy)return false;
   if(!S.userKey){V="cfg";render();status("Ajoute ta clé personnelle dans Réglages.",1);return false}
-  FL=null;busy=true;setBusy(true);if(V!="main")status("");
+  FL=null;NS=0;busy=true;setBusy(true);if(V!="main")status("");
   let ok=false;
   try{
     const l1=S.lang||"fr",l2=S.lang2||"";
     await mcpInit();
-    const ar0=readAr().catch(()=>0);
+    const dt0=readDates().catch(()=>({ar:0,mo:0}));
     const pj0=fetchProjects(l1);
     const g1=await fetchNeeds(l1);
     const two=!!(l2&&l2!=l1);
@@ -324,13 +337,12 @@ async function sync(){
     const pj=await pj0;
     const cg=conv(g1,n2).concat(ux);
     if(two){try{await fillNames(cg,l2)}catch(e){}}
-    const ar=await ar0;
-    D={v:2,groups:cg,tasks,pj,ar:ar||0,t:Date.now()};
+    const dt=await dt0;
+    D={v:2,groups:cg,tasks,pj,ar:dt.ar||0,mo:dt.mo||0,t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
     ok=true;
   }catch(e){
-    const m={401:"Clé refusée : vérifie ta clé personnelle.",403:"Droits insuffisants pour cette clé.",429:"Trop de requêtes : réessaie dans quelques minutes."}[e.status];
-    FL={kind:"app",msg:m||("Synchronisation échouée ("+(e.status||e.message||"réseau")+")")};if(V!="main")status(FL.msg,1);
+    FL={msg:errMsg(e)};if(V!="main")status(FL.msg,1);
   }
   busy=false;setBusy(false);
   if(V=="main")render();
@@ -360,8 +372,8 @@ function paint(){
   else{
     if(n>0)lab("RESYNCHRONISER","DANS "+Math.floor(n/60)+":"+String(n%60).padStart(2,"0"),358,230);
     else lab("SYNCHRONISER","MAINTENANT",307,300);
-    x=D.t?ago():"";
-    if(D.t&&Date.now()-D.t<60000)c="g";
+    if(NS&&Date.now()-NS<60000)x="Déjà synchronisé";
+    else{x=D.t?ago():"";if(D.t&&Date.now()-D.t<60000)c="g"}
   }
   const s=$("#st");
   if(s.textContent!=x)s.textContent=x;
@@ -371,34 +383,32 @@ function stamp(){paint()}
 function tickAgo(){paint()}
 setInterval(tickAgo,1000);
 
-/* --- Détection d'une synchro d'ArcTracker : on lit sa date de dernière lecture du jeu (1 petite requête par minute, appli visible) --- */
-async function readAr(){const d=await callTool("get_my_inventory",{limit:1});const a=d&&d.readFromGame&&d.readFromGame.at;const t=a?Date.parse(a):0;return t>0?t:0}
+/* --- Au lancement : première synchro seulement s'il n'y a encore aucune donnée --- */
 let polling=false,W=null;
 async function poll(){
-  if(polling||busy||W||(FL&&FL.kind=="app")||document.visibilityState!="visible"||V!="main"||!S.userKey)return;
+  if(polling||busy||W||FL||D.t||document.visibilityState!="visible"||V!="main"||!S.userKey)return;
   polling=true;
-  try{
-    if(!D.t){polling=false;await sync();return}
-    if(!MS)await mcpInit();
-    const at=await readAr();
-    if(!at)return;
-    if(at>(D.ar||D.t)){polling=false;await sync()}
-  }catch(e){MS=""}
-  finally{polling=false}
+  try{await sync()}finally{polling=false}
 }
-/* --- Retour du site : la coque Android nous prévient quand on revient de arctracker.io --- */
-function startWait(){FL=null;W={t0:Date.now(),base:D.ar||D.t||0};setBusy(busy);waitStep()}
+/* --- Retour du site (la coque Android nous prévient) : on attend 10 s, puis 3 vérifications à 5 s d'intervalle ;
+   si l'une des dates du site a changé, on recopie le site dans l'appli --- */
+function startWait(){
+  if(W)clearTimeout(W.tm);
+  FL=null;NS=0;W={n:0,tm:0};setBusy(busy);
+  W.tm=setTimeout(waitStep,10000);
+}
 async function waitStep(){
   if(!W)return;
-  let at=0;
-  try{if(!MS)await mcpInit();at=await readAr()}catch(e){MS=""}
-  if(!W)return;
-  if(at>W.base){W=null;await sync();setBusy(busy);return}
-  if(Date.now()-W.t0>45000){W=null;FL={kind:"site",msg:"Synchronisation échouée (délai dépassé)"};setBusy(busy);return}
-  setTimeout(waitStep,5000);
+  const w=W;
+  let d;
+  try{if(!MS)await mcpInit();d=await readDates()}
+  catch(e){try{await mcpInit();d=await readDates()}catch(e2){if(W===w){W=null;FL={msg:errMsg(e2)};setBusy(busy)}return}}
+  if(W!==w)return;
+  if(!D.t||d.ar>(D.ar||0)||(D.mo!=null&&d.mo>D.mo)){W=null;await sync();setBusy(busy);return}
+  if(++w.n>=3){W=null;NS=Date.now();setBusy(busy);return}
+  w.tm=setTimeout(waitStep,5000);
 }
 window.__siteClosed=c=>{if(c)startWait();else poll()};
-setInterval(poll,60000);
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
@@ -577,7 +587,7 @@ function render(){
   c?cfg(v):main(v);
 }
 $("#tg").onclick=e=>{const b=e.target.closest&&e.target.closest(".tb");if(!b||Date.now()<noClick)return;const c=b.dataset.c;S.on[c]=!S.on[c];save();render()};
-$("#sync").onclick=()=>{if(FL&&FL.kind=="app"){sync();return}const u="https://arctracker.io/fr";FL=null;paint();if(window.NativeHttp&&NativeHttp.openSite){NativeHttp.openSite(u)}else{let w=null;try{w=window.open(u,"_blank")}catch(e){}if(!w)location.href=u}};
+$("#sync").onclick=()=>{const u="https://arctracker.io/fr";if(W){clearTimeout(W.tm);W=null}FL=null;NS=0;setBusy(busy);if(window.NativeHttp&&NativeHttp.openSite){NativeHttp.openSite(u)}else{let w=null;try{w=window.open(u,"_blank")}catch(e){}if(!w)location.href=u}};
 $("#gear").onclick=()=>{V="cfg";render()};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){awake();tickAgo();poll()}});
 awake();
