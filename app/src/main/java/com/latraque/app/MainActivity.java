@@ -2,10 +2,16 @@ package com.latraque.app;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.ConsoleMessage;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 import org.json.JSONObject;
 
@@ -19,36 +25,128 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
+    private static final String SITE_HOME = "https://arctracker.io/";
+    private static final String CLICK_MARK = "__LT_SYNC_CLICK__";
+    // Injecté dans le site : repère le clic sur « (Re)synchroniser maintenant » et le signale par la console.
+    private static final String HOOK_JS =
+            "(function(){if(window.__ltHook)return;window.__ltHook=1;"
+            + "document.addEventListener('click',function(e){"
+            + "var b=e.target&&e.target.closest?e.target.closest('button,[role=button],a'):null;"
+            + "if(!b)return;"
+            + "var t=(b.innerText||b.textContent||'').replace(/\\s+/g,' ').toLowerCase();"
+            + "if(t.indexOf('synchroniser maintenant')>-1)console.log('" + CLICK_MARK + "');"
+            + "},true);})();";
 
-    private WebView web;
+    private WebView web;   // l'appli (avec la passerelle NativeHttp)
+    private WebView site;  // le site arctracker.io (sans passerelle), posé sous l'appli ou par-dessus
+    private boolean siteOn = false;
+    private boolean clearHist = false;
+    private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF0E1820);
+
+        // Le site : en dessous au départ, il passe au premier plan quand on l'ouvre.
+        site = new WebView(this);
+        site.setBackgroundColor(0xFF0E1820);
+        WebSettings ss = site.getSettings();
+        ss.setJavaScriptEnabled(true);
+        ss.setDomStorageEnabled(true);
+        ss.setAllowFileAccess(false);
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(site, true);
+        site.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return !(url.startsWith("https://") || url.startsWith("http://"));
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                if (clearHist) {
+                    clearHist = false;
+                    v.clearHistory();
+                }
+                v.evaluateJavascript(HOOK_JS, null);
+            }
+        });
+        site.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                if (siteOn && CLICK_MARK.equals(m.message())) {
+                    ui.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (siteOn) hideSite(true);
+                        }
+                    }, 400);
+                    return true;
+                }
+                return false;
+            }
+        });
+        root.addView(site, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // L'appli : au premier plan.
         web = new WebView(this);
         web.setBackgroundColor(0xFF0E1820);
-        setContentView(web);
-
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true); // garde les clés et les réglages entre deux ouvertures et entre deux mises à jour
         s.setAllowFileAccess(true);
-
         web.addJavascriptInterface(new Bridge(), "NativeHttp");
         web.setWebViewClient(new WebViewClient());
+        root.addView(web, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        setContentView(root);
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    /** Affiche le site par-dessus l'appli, qui continue de tourner dessous. */
+    private void showSite(String url) {
+        if (url == null || !url.startsWith(SITE_HOME)) url = SITE_HOME + "fr";
+        clearHist = true;
+        site.loadUrl(url);
+        siteOn = true;
+        site.bringToFront();
+        site.requestFocus();
+    }
+
+    /** Remet l'appli au premier plan et la prévient (clicked = true si on vient de cliquer sur Synchroniser). */
+    private void hideSite(boolean clicked) {
+        siteOn = false;
+        web.bringToFront();
+        web.requestFocus();
+        web.evaluateJavascript("window.__siteClosed&&window.__siteClosed(" + clicked + ")", null);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (siteOn) {
+            if (site.canGoBack()) site.goBack();
+            else hideSite(false);
+        } else {
+            super.onBackPressed();
+        }
     }
 
     @Override
     protected void onDestroy() {
         pool.shutdownNow();
+        site.destroy();
         super.onDestroy();
     }
 
-    /** Passerelle appelée par la page : requêtes réseau sans blocage CORS, et écran allumé. */
+    /** Passerelle appelée par la page : requêtes réseau sans blocage CORS, écran allumé, ouverture du site. */
     private class Bridge {
-
         @JavascriptInterface
         public void get(int id, String url, String headers) {
             run(id, "GET", url, headers, null);
@@ -65,6 +163,26 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     web.setKeepScreenOn(on);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openSite(final String url) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    showSite(url);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void closeSite() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (siteOn) hideSite(false);
                 }
             });
         }
