@@ -299,7 +299,7 @@ function conv(gs,n2){
   }).filter(Boolean);
 }
 function status(t,e){const s=$("#st");s.textContent=t;s.className=e?"e":"";AG=0}
-function setBusy(b){$("#sync").classList.toggle("busy",b)}
+function setBusy(b){$("#sync").classList.toggle("busy",b||!!W)}
 async function sync(){
   if(busy)return false;
   if(!S.userKey){V="cfg";render();status("Ajoute ta clé personnelle dans Réglages.",1);return false}
@@ -344,10 +344,10 @@ setInterval(tickAgo,1000);
 
 /* --- Détection d'une synchro d'ArcTracker : on lit sa date de dernière lecture du jeu (1 petite requête par minute, appli visible) --- */
 async function readAr(){const d=await callTool("get_my_inventory",{limit:1});const a=d&&d.readFromGame&&d.readFromGame.at;const t=a?Date.parse(a):0;return t>0?t:0}
-let tt=0,polling=false,alerted=0;
+let tt=0,polling=false,alerted=0,W=null;
 function toast(m){const e=$("#toast");e.textContent=m;e.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>e.classList.remove("on"),5000)}
 async function poll(){
-  if(polling||busy||document.visibilityState!="visible"||V!="main"||!S.userKey)return;
+  if(polling||busy||W||document.visibilityState!="visible"||V!="main"||!S.userKey)return;
   polling=true;
   try{
     if(!D.t){polling=false;await sync();return}
@@ -361,6 +361,18 @@ async function poll(){
   }catch(e){MS=""}
   finally{polling=false}
 }
+/* --- Retour du site : la coque Android nous prévient quand on revient de arctracker.io --- */
+function startWait(){W={t0:Date.now(),base:D.ar||D.t||0};setBusy(busy);waitStep()}
+async function waitStep(){
+  if(!W)return;
+  let at=0;
+  try{if(!MS)await mcpInit();at=await readAr()}catch(e){MS=""}
+  if(!W)return;
+  if(at>W.base){W=null;toast("ArcTracker vient de se synchroniser");await sync();setBusy(busy);return}
+  if(Date.now()-W.t0>45000){W=null;setBusy(busy);status("Synchronisation ArcTracker échouée",1);return}
+  setTimeout(waitStep,5000);
+}
+window.__siteClosed=c=>{if(c)startWait();else poll()};
 setInterval(poll,60000);
 
 /* --- Affichage --- */
@@ -525,7 +537,7 @@ function render(){
   c?cfg(v):main(v);
 }
 $("#tg").onclick=e=>{const b=e.target.closest&&e.target.closest(".tb");if(!b||Date.now()<noClick)return;const c=b.dataset.c;S.on[c]=!S.on[c];save();render()};
-$("#sync").onclick=()=>{const u="https://arctracker.io/fr";let w=null;try{w=window.open(u,"_blank")}catch(e){}if(!w)location.href=u};
+$("#sync").onclick=()=>{const u="https://arctracker.io/fr";if(window.NativeHttp&&NativeHttp.openSite){if(!W)stamp();NativeHttp.openSite(u)}else{let w=null;try{w=window.open(u,"_blank")}catch(e){}if(!w)location.href=u}};
 $("#gear").onclick=()=>{V="cfg";render()};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){awake();tickAgo();poll()}});
 awake();
