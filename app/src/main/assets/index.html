@@ -383,6 +383,8 @@ function stamp(){paint()}
 function tickAgo(){paint()}
 setInterval(tickAgo,1000);
 
+/* Date de dernière lecture du stock dans le jeu (inventaire) */
+async function readAr(){const d=await callTool("get_my_inventory",{limit:1});const a=d&&d.readFromGame&&d.readFromGame.at;const t=a?Date.parse(a):0;return t>0?t:0}
 /* --- Au lancement : première synchro seulement s'il n'y a encore aucune donnée --- */
 let polling=false,W=null;
 async function poll(){
