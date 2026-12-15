@@ -408,7 +408,7 @@ async function waitStep(){
   if(++w.n>=3){W=null;NS=Date.now();setBusy(busy);return}
   w.tm=setTimeout(waitStep,5000);
 }
-window.__siteClosed=c=>{if(c)startWait();else poll()};
+window.__siteClosed=()=>startWait();
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
