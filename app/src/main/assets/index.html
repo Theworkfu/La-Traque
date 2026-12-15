@@ -62,10 +62,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #st.e{color:var(--err)}
 #st.g{color:var(--ok)}
 main{flex:1;overflow:auto;padding:0 14px 16px}
-.tg{flex:none;width:158px;display:flex;flex-direction:column;gap:5px}
-.tb{display:flex;align-items:center;gap:6px;text-align:left;border:2px solid var(--bd);background:var(--pan);padding:5px 7px;font-weight:700;font-size:13px;white-space:nowrap;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+.tg{flex:none;width:164px;display:flex;flex-direction:column;gap:5px}
+.tb{display:flex;align-items:center;gap:6px;text-align:left;border:2px solid var(--bd);background:var(--pan);padding:5px 7px;font-weight:700;font-size:14px;white-space:nowrap;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
 .tb svg{width:18px;height:18px;flex:none}
-.tb .ey{margin-left:auto;width:16px;height:16px;flex:none}
+.tb .ey{margin-left:auto;width:18px;height:18px;flex:none}
+.tb[aria-pressed="false"]{color:var(--mut)}
 .tb[aria-pressed="true"] .ey{color:#fff}
 .tb[aria-pressed="false"] .ey{color:var(--mut)}
 header.few .tg{align-self:flex-start}
@@ -74,7 +75,7 @@ header.few .tb{flex:1;min-height:0}
 .ik{display:flex;align-items:center;gap:3px}
 .ik i{font-style:normal;font-size:10px;line-height:1;white-space:nowrap}
 .td .ic{flex-direction:row;gap:12px;filter:none;bottom:6px}
-.ic svg{width:12px;height:12px;display:block}
+.ic svg{width:10px;height:10px;display:block}
 .sum{color:var(--mut);font-size:13px;margin-bottom:8px}
 .todo{margin-bottom:12px}
 .td{position:relative;background:var(--pan);border:1px solid var(--bd);border-radius:10px;padding:9px 12px 24px;margin-bottom:8px;font-size:14px}
@@ -401,7 +402,8 @@ setInterval(poll,60000);
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
-const TL={w:"Atelier",p:"Projets",a:"Amplification",q:"Quêtes"};
+const TL={w:"Atelier",p:"Projet",a:"Amplification",q:"Quête"};
+const TP={w:"Ateliers",p:"Projets",a:"Amplifications",q:"Quêtes"};
 const sv=x=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+x+'</svg>';
 const EO='<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>';
 const EY=on=>sv(on?EO:EO+'<path d="M4 20 20 4"/>').replace('<svg ','<svg class="ey" ');
@@ -422,7 +424,7 @@ function alignTabs(){
   }
 }
 addEventListener("resize",alignTabs);
-function tabsHtml(){const al=D.t?alloc({w:1,p:1,a:1,q:1}):[];return S.tabs.filter(k=>hasWork(k,al)).map(k=>'<button class="tb" data-c="'+k+'" aria-pressed="'+!!S.on[k]+'">'+IC[k]+'<span>'+TL[k]+'</span>'+EY(!!S.on[k])+'</button>').join("")}
+function tabsHtml(){const al=D.t?alloc({w:1,p:1,a:1,q:1}):[];return S.tabs.filter(k=>hasWork(k,al)).map(k=>'<button class="tb" data-c="'+k+'" aria-pressed="'+!!S.on[k]+'">'+IC[k]+'<span>'+TP[k]+'</span>'+EY(!!S.on[k])+'</button>').join("")}
 function icons(a){return '<span class="ic">'+a.slice().sort((x,y)=>S.tabs.indexOf(x)-S.tabs.indexOf(y)).map(k=>'<span class="ik">'+IC[k]+'<i>'+TL[k]+'</i></span>').join("")+'</span>'}
 function tile(n,red){
   return '<div class="it'+(n.miss?'':' ok')+(red?' rd':'')+'" data-id="'+n.id+'"><div class="im"><b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span>'+icons(n.tb)+'</div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>';
