@@ -61,6 +61,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #st{position:absolute;left:0;right:0;top:100%;margin-top:6px;text-align:center;font-size:12px;line-height:1.25;color:var(--mut);min-height:15px}
 #st.e{color:var(--err)}
 #st.g{color:var(--ok)}
+#st svg{display:inline-block;vertical-align:-2px;margin-right:3px}
 main{flex:1;overflow:auto;padding:0 14px 16px}
 .tg{flex:none;width:164px;display:flex;flex-direction:column;gap:5px}
 .tb{display:flex;align-items:center;gap:6px;text-align:left;border:2px solid var(--bd);background:var(--pan);padding:5px 7px;font-weight:700;font-size:14px;white-space:nowrap;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
@@ -119,7 +120,7 @@ let S={};try{S=JSON.parse(localStorage.getItem("lt_cfg")||"{}")}catch(e){}
 if(S.show===undefined)S.show=(S.hide===false);
 let D={groups:[],tasks:[],t:0};
 try{const x=JSON.parse(localStorage.getItem("lt_data")||"null");if(x&&x.v===2)D=x}catch(e){}
-let V="main",MS="",busy=false,FL=null,NS=0,noClick=0;
+let V="main",MS="",busy=false,FL=null,MSG=null,noClick=0;
 function save(){try{localStorage.setItem("lt_cfg",JSON.stringify(S))}catch(e){}}
 
 /* --- Réseau : dans l'APK, la passerelle native contourne les blocages CORS --- */
@@ -306,8 +307,8 @@ function conv(gs,n2){
     return{c,s:g.kind=="research"?0:g.kind=="upgrade"?1:(c=="w"?3:2),b:blk(g),items:it.map(i=>[i.id,i.name,i.needed||0,i.owned||0,i.missing||0,n2[i.id]||""])};
   }).filter(Boolean);
 }
-function status(t,e){const s=$("#st");s.textContent=t;s.className=e?"e":""}
-function setBusy(b){$("#sync").classList.toggle("busy",b||!!W);paint()}
+function status(t,e){const s=$("#st");s.dataset.k="";s.style.color="";s.textContent=t;s.className=e?"e":""}
+function setBusy(b){$("#sync").classList.toggle("busy",b);paint()}
 function errMsg(e){
   const m={401:"Clé refusée : vérifie ta clé personnelle.",403:"Droits insuffisants pour cette clé.",429:"Trop de requêtes : réessaie dans quelques minutes."}[e.status];
   return m||("Synchronisation échouée ("+(e.status||e.message||"réseau")+")");
@@ -324,7 +325,7 @@ async function readDates(){
 async function sync(){
   if(busy)return false;
   if(!S.userKey){V="cfg";render();status("Ajoute ta clé personnelle dans Réglages.",1);return false}
-  FL=null;NS=0;busy=true;setBusy(true);if(V!="main")status("");
+  FL=null;busy=true;setBusy(true);if(V!="main")status("");
   let ok=false;
   try{
     const l1=S.lang||"fr",l2=S.lang2||"";
@@ -363,21 +364,49 @@ function lab(a,b,la,lb){
   e2.textContent=b;e2.setAttribute("textLength",lb);
 }
 /* Les 4 états du bouton + le petit texte dessous */
+/* Message copié depuis le site (icône + texte + couleur), ou texte simple */
+function okColor(c){return typeof c=="string"&&/^rgba?\(\s*\d+[\s,]+\d+[\s,]+\d+(\s*[,\/]\s*[\d.]+)?\s*\)$/.test(c)}
+function cleanSvg(h){
+  if(!h||typeof h!="string")return null;
+  try{
+    const d=new DOMParser().parseFromString(h,"image/svg+xml"),r=d.documentElement;
+    if(!r||r.nodeName.toLowerCase()!="svg"||d.querySelector("parsererror"))return null;
+    const ok=/^(svg|path|circle|rect|line|polyline|polygon|g|ellipse)$/;
+    const walk=n=>{
+      Array.from(n.attributes).forEach(a=>{if(/^on/i.test(a.name)||/href/i.test(a.name))n.removeAttribute(a.name)});
+      Array.from(n.children).forEach(c=>{if(!ok.test(c.nodeName.toLowerCase()))c.remove();else walk(c)});
+    };
+    walk(r);
+    r.setAttribute("width","14");r.setAttribute("height","14");
+    return document.importNode(r,true);
+  }catch(e){return null}
+}
+function setSt(x,c,m){
+  const s=$("#st"),k=m?"m|"+m.t+"|"+m.c+"|"+(m.s||"").length:"t|"+x+"|"+c;
+  if(s.dataset.k===k)return;
+  s.dataset.k=k;
+  s.className=c||"";
+  s.style.color=m&&okColor(m.c)?m.c:"";
+  if(m){
+    s.textContent="";
+    const sv=cleanSvg(m.s);
+    if(sv)s.appendChild(sv);
+    s.appendChild(document.createTextNode(m.t));
+  }else s.textContent=x;
+}
 function paint(){
   if(document.hidden||V!="main")return;
   const r=D.ar?D.ar+300000-Date.now():0,n=r>0?Math.ceil(r/1000):0;
-  let x,c="";
-  if(busy||W){x="Source arctracker.io/fr"}
+  let x,c="",m=null;
+  if(busy){x="Source arctracker.io/fr"}
   else if(FL){lab("RÉESSAYER","MAINTENANT",230,300);x=FL.msg;c="e"}
   else{
     if(n>0)lab("RESYNCHRONISER","DANS "+Math.floor(n/60)+":"+String(n%60).padStart(2,"0"),358,230);
     else lab("SYNCHRONISER","MAINTENANT",307,300);
-    if(NS&&Date.now()-NS<60000)x="Déjà synchronisé";
+    if(MSG&&Date.now()-MSG.t0<60000)m=MSG;
     else{x=D.t?ago():"";if(D.t&&Date.now()-D.t<60000)c="g"}
   }
-  const s=$("#st");
-  if(s.textContent!=x)s.textContent=x;
-  if(s.className!=c)s.className=c;
+  setSt(x,c,m);
 }
 function stamp(){paint()}
 function tickAgo(){paint()}
@@ -386,31 +415,60 @@ setInterval(tickAgo,1000);
 /* Date de dernière lecture du stock dans le jeu (inventaire) */
 async function readAr(){const d=await callTool("get_my_inventory",{limit:1});const a=d&&d.readFromGame&&d.readFromGame.at;const t=a?Date.parse(a):0;return t>0?t:0}
 /* --- Au lancement : première synchro seulement s'il n'y a encore aucune donnée --- */
-let polling=false,W=null;
+let polling=false,WT=null;
 async function poll(){
-  if(polling||busy||W||FL||D.t||document.visibilityState!="visible"||V!="main"||!S.userKey)return;
+  if(polling||busy||WT||FL||D.t||document.visibilityState!="visible"||V!="main"||!S.userKey)return;
   polling=true;
   try{await sync()}finally{polling=false}
 }
-/* --- Retour du site (la coque Android nous prévient) : on attend 10 s, puis 3 vérifications à 5 s d'intervalle ;
-   si l'une des dates du site a changé, on recopie le site dans l'appli --- */
-function startWait(){
-  if(W)clearTimeout(W.tm);
-  FL=null;NS=0;W={n:0,tm:0};setBusy(busy);
-  W.tm=setTimeout(waitStep,10000);
+async function readDatesSafe(){
+  try{if(!MS)await mcpInit();return await readDates()}
+  catch(e){await mcpInit();return await readDates()}
 }
-async function waitStep(){
-  if(!W)return;
-  const w=W;
-  let d;
-  try{if(!MS)await mcpInit();d=await readDates()}
-  catch(e){try{await mcpInit();d=await readDates()}catch(e2){if(W===w){W=null;FL={msg:errMsg(e2)};setBusy(busy)}return}}
-  if(W!==w)return;
-  if(!D.t||d.ar>(D.ar||0)||(D.mo!=null&&d.mo>D.mo)){W=null;await sync();setBusy(busy);return}
-  if(++w.n>=3){W=null;NS=Date.now();setBusy(busy);return}
-  w.tm=setTimeout(waitStep,5000);
+const newer=(d,b,withMo)=>d.ar>(b.ar||0)||(withMo&&d.mo>(b.mo||0));
+/* --- Pendant que le site est ouvert : toutes les 5 s (pendant 3 min) on regarde si ArcTracker a lu le jeu ;
+   dès qu'une date a changé, on laisse 5 s au site pour finir, puis on le ferme et on recopie --- */
+async function startWatch(){
+  if(WT)clearTimeout(WT.tm);
+  const w=WT={t0:Date.now(),base:null,tm:0,auto:false};
+  try{w.base=await readDatesSafe()}catch(e){}
+  if(WT===w)tickWatch(w);
 }
-window.__siteClosed=()=>startWait();
+async function tickWatch(w){
+  if(WT!==w||Date.now()-w.t0>180000)return;
+  try{
+    const d=await readDatesSafe();
+    if(WT!==w)return;
+    if(!w.base)w.base=d;
+    else if(newer(d,w.base,false)){
+      w.tm=setTimeout(()=>{if(WT===w&&window.NativeHttp&&NativeHttp.closeSite){w.auto=true;NativeHttp.closeSite()}},5000);
+      return;
+    }
+  }catch(e){}
+  if(WT===w)w.tm=setTimeout(()=>tickWatch(w),5000);
+}
+/* --- Retour du site (la coque nous envoie aussi le message affiché à côté du bouton du site) --- */
+window.__siteClosed=async(c,raw)=>{
+  const w=WT;WT=null;
+  if(w)clearTimeout(w.tm);
+  const auto=!!(w&&w.auto);
+  let m=null;
+  try{m=raw?JSON.parse(raw):null}catch(e){}
+  if(!m||!m.t)m=null;
+  const plain=m&&/^synchronis[ée]\.?$/i.test(m.t.trim());
+  FL=null;
+  if(auto){
+    await sync();
+    if(!FL&&m)MSG={t:m.t,c:m.c,s:m.s,t0:Date.now()};
+  }else{
+    if(m&&!plain)MSG={t:m.t,c:m.c,s:m.s,t0:Date.now()};
+    try{
+      const d=await readDatesSafe();
+      if(!D.t||(w&&w.base&&newer(d,w.base,true)))await sync();
+    }catch(e){FL={msg:errMsg(e)}}
+  }
+  paint();
+};
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
@@ -589,7 +647,7 @@ function render(){
   c?cfg(v):main(v);
 }
 $("#tg").onclick=e=>{const b=e.target.closest&&e.target.closest(".tb");if(!b||Date.now()<noClick)return;const c=b.dataset.c;S.on[c]=!S.on[c];save();render()};
-$("#sync").onclick=()=>{const u="https://arctracker.io/fr";if(W){clearTimeout(W.tm);W=null}FL=null;NS=0;setBusy(busy);if(window.NativeHttp&&NativeHttp.openSite){NativeHttp.openSite(u)}else{let w=null;try{w=window.open(u,"_blank")}catch(e){}if(!w)location.href=u}};
+$("#sync").onclick=()=>{const u="https://arctracker.io/fr";FL=null;MSG=null;setBusy(busy);if(window.NativeHttp&&NativeHttp.openSite){startWatch();NativeHttp.openSite(u)}else{let w=null;try{w=window.open(u,"_blank")}catch(e){}if(!w)location.href=u}};
 $("#gear").onclick=()=>{V="cfg";render()};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){awake();tickAgo();poll()}});
 awake();
