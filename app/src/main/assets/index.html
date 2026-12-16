@@ -452,6 +452,21 @@ async function readDatesSafe(){
   try{if(!MS)await mcpInit();return await readDates()}
   catch(e){await mcpInit();return await readDates()}
 }
+/* Veille : tant que l'appli est affichée, on relit les dates du site à l'ouverture puis après 1, 2, 4, 8… minutes (plafond 1 h) ;
+   si elles sont plus récentes que nos données, une synchro part et le rythme repart de zéro */
+let VT=null,VN=0;
+function vNext(){clearTimeout(VT);VN=VN?Math.min(VN*2,3600000):60000;VT=setTimeout(vCheck,VN)}
+function vStart(){clearTimeout(VT);VT=null;VN=0;if(document.visibilityState=="visible")vCheck()}
+async function vCheck(){
+  VT=null;
+  if(document.visibilityState!="visible")return;
+  if(!S.userKey||!D.t||V!="main"||busy||SR||WT||polling||FL){vNext();return}
+  try{
+    const d=await readDatesSafe();
+    if(newer(d,{ar:D.ar,mo:D.mo},true)){await sync();VN=0}
+  }catch(e){}
+  vNext();
+}
 const newer=(d,b,withMo)=>d.ar>(b.ar||0)||(withMo&&d.mo>(b.mo||0));
 /* Dates relevées à l'ouverture du site : servent seulement si on revient avec la touche Retour */
 async function startBase(){
@@ -676,11 +691,12 @@ function render(){
 $("#tg").onclick=e=>{const b=e.target.closest&&e.target.closest(".tb");if(!b||Date.now()<noClick)return;const c=b.dataset.c;S.on[c]=!S.on[c];save();render()};
 $("#sync").onclick=()=>{const u="https://arctracker.io/fr";FL=null;MSG=null;setBusy(busy);if(window.NativeHttp&&NativeHttp.openSite){startBase();NativeHttp.openSite(u)}else{let w=null;try{w=window.open(u,"_blank")}catch(e){}if(!w)location.href=u}};
 $("#gear").onclick=()=>{V="cfg";render()};
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){awake();tickAgo();poll()}else awake()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){awake();tickAgo();poll();vStart()}else{awake();clearTimeout(VT);VT=null}});
 awake();
 if(!S.userKey)V="cfg";
 render();paint();
 poll();
+vStart();
 </script>
 </body>
 </html>
