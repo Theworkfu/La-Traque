@@ -401,13 +401,14 @@ function paint(){
   if(document.hidden||V!="main")return;
   const r=D.ar?D.ar+300000-Date.now():0,n=r>0?Math.ceil(r/1000):0;
   let x,c="",m=null;
-  if(busy||SR){x="Source arctracker.io/fr"}
+  if(busy){x="Mise à jour des données"}
+  else if(SR){x="Acquisition http://arctracker.io"}
   else if(FL){lab("RÉESSAYER","MAINTENANT",230,300);x=FL.msg;c="e"}
   else{
     if(n>0)lab("RESYNCHRONISER","DANS "+Math.floor(n/60)+":"+String(n%60).padStart(2,"0"),358,230);
     else lab("SYNCHRONISER","MAINTENANT",307,300);
     if(MSG&&Date.now()-MSG.t0<60000)m=MSG;
-    else{x=D.t?ago():"";if(D.t&&Date.now()-D.t<60000)c="g"}
+    else x=D.t?ago():"";
   }
   setSt(x,c,m);
 }
