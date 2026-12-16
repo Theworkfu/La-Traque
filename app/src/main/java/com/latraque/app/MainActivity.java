@@ -4,10 +4,9 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
-import android.webkit.WebChromeClient;
+import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -26,16 +25,27 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String SITE_HOME = "https://arctracker.io/";
-    private static final String CLICK_MARK = "__LT_SYNC_CLICK__";
-    // Injecté dans le site : repère le clic sur « (Re)synchroniser maintenant » et le signale par la console.
-    private static final String HOOK_JS =
-            "(function(){if(window.__ltHook)return;window.__ltHook=1;"
-            + "document.addEventListener('click',function(e){"
-            + "var b=e.target&&e.target.closest?e.target.closest('button,[role=button],a'):null;"
-            + "if(!b)return;"
-            + "var t=(b.innerText||b.textContent||'').replace(/\\s+/g,' ').toLowerCase();"
-            + "if(t.indexOf('synchroniser maintenant')>-1)console.log('" + CLICK_MARK + "');"
-            + "},true);})();";
+    // Lit, sur la page du site, le message affiché à côté du bouton de synchro (texte, couleur, icône).
+    private static final String EXTRACT_JS =
+            "(function(){try{"
+            + "var n=function(s){return (s||'').replace(/\\s+/g,' ').trim()};"
+            + "var all=document.querySelectorAll('button,[role=button],a'),b=null,i,t;"
+            + "for(i=0;i<all.length;i++){t=n(all[i].innerText).toLowerCase();"
+            + "if(t.indexOf('synchroniser maintenant')>-1||t.indexOf('resynchroniser dans')>-1||t.indexOf('synchronisation en cours')>-1){b=all[i];break}}"
+            + "if(!b)return '';"
+            + "var el=b,m=null,k,j,kids,c,tx;"
+            + "for(k=0;k<4&&!m&&el.parentElement;k++){"
+            + "el=el.parentElement;kids=el.children;"
+            + "for(j=0;j<kids.length;j++){c=kids[j];"
+            + "if(c===b||c.contains(b)||b.contains(c))continue;"
+            + "tx=n(c.innerText);"
+            + "if(tx&&!/^synchronis[\u00e9e] il y a/i.test(tx)){m=c;break}}}"
+            + "if(!m)return '';"
+            + "var txt=n(m.innerText),col=getComputedStyle(m).color,w=document.createTreeWalker(m,NodeFilter.SHOW_TEXT),x;"
+            + "while((x=w.nextNode())){if(n(x.nodeValue)){col=getComputedStyle(x.parentElement).color;break}}"
+            + "var sv=m.querySelector('svg');"
+            + "return JSON.stringify({t:txt,c:col,s:sv?sv.outerHTML.slice(0,3000):''});"
+            + "}catch(e){return ''}})()";
 
     private WebView web;   // l'appli (avec la passerelle NativeHttp)
     private WebView site;  // le site arctracker.io (sans passerelle), posé sous l'appli ou par-dessus
@@ -73,22 +83,6 @@ public class MainActivity extends Activity {
                     clearHist = false;
                     v.clearHistory();
                 }
-                v.evaluateJavascript(HOOK_JS, null);
-            }
-        });
-        site.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public boolean onConsoleMessage(ConsoleMessage m) {
-                if (siteOn && CLICK_MARK.equals(m.message())) {
-                    ui.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (siteOn) hideSite(true);
-                        }
-                    }, 400);
-                    return true;
-                }
-                return false;
             }
         });
         root.addView(site, new FrameLayout.LayoutParams(
@@ -120,12 +114,19 @@ public class MainActivity extends Activity {
         site.requestFocus();
     }
 
-    /** Remet l'appli au premier plan et la prévient (clicked = true si on vient de cliquer sur Synchroniser). */
-    private void hideSite(boolean clicked) {
+    /** Remet l'appli au premier plan, lit le message du site et prévient l'appli (qui décide de recopier ou non). */
+    private void hideSite(final boolean clicked) {
+        if (!siteOn) return;
         siteOn = false;
         web.bringToFront();
         web.requestFocus();
-        web.evaluateJavascript("window.__siteClosed&&window.__siteClosed(" + clicked + ")", null);
+        site.evaluateJavascript(EXTRACT_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String v) {
+                web.evaluateJavascript("window.__siteClosed&&window.__siteClosed(" + clicked + ","
+                        + (v == null ? "null" : v) + ")", null);
+            }
+        });
     }
 
     @Override
