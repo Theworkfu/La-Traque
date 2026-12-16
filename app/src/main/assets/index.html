@@ -340,13 +340,23 @@ function errMsg(e){
   return m||("Synchronisation échouée ("+(e.status||e.message||"réseau")+")");
 }
 /* Les dates du site : stock lu dans le jeu, progression lue dans le jeu, dernière modification manuelle */
+/* Dates du site : lecture du jeu (ar) ; modification manuelle (mo) = la plus récente entre la date « dernière modification manuelle »
+   et les dates de mise à jour de chaque élément (joueur, quêtes en cours, atelier, projets) ; sg = compteurs qui détectent ce qui ne laisse pas de date */
 async function readDates(){
   const a=await readAr();
-  const d=await callTool("get_my_progress",{section:"skills",language:S.lang||"fr"});
-  const so=(d&&d.source)||{};
+  const d=(await callTool("get_my_progress",{language:S.lang||"fr"}))||{};
+  const so=d.source||{};
   const g=so.lastGameReading&&so.lastGameReading.at?Date.parse(so.lastGameReading.at):0;
-  const m=so.lastManualEdit&&so.lastManualEdit.at?Date.parse(so.lastManualEdit.at):0;
-  return{ar:Math.max(a||0,g||0),mo:m||0};
+  let m=so.lastManualEdit&&so.lastManualEdit.at?Date.parse(so.lastManualEdit.at):0;
+  const up=x=>{const t=x&&x.updated?Date.parse(x.updated):0;if(t>m)m=t};
+  up(d.player);
+  ((d.quests&&d.quests.inProgress)||[]).forEach(up);
+  ((d.workshop&&d.workshop.modules)||[]).forEach(up);
+  const pl=Array.isArray(d.projects)?d.projects:((d.projects&&d.projects.projects)||[]);
+  pl.forEach(up);
+  const n=x=>x==null?"":x;
+  const sg=[d.quests&&d.quests.completed&&d.quests.completed.count,d.blueprints&&d.blueprints.learned,d.workshop&&d.workshop.levelsBuilt,so.manual].map(n).join("|");
+  return{ar:Math.max(a||0,g||0),mo:m||0,sg};
 }
 async function sync(){
   if(busy)return false;
@@ -365,7 +375,7 @@ async function sync(){
     const cg=conv(g1,n2).concat(ux);
     if(two){try{await fillNames(cg,l2)}catch(e){}}
     const dt=await dt0;
-    D={v:2,groups:cg,tasks,pj,tr,ar:dt.ar||0,mo:dt.mo||0,t:Date.now()};
+    D={v:2,groups:cg,tasks,pj,tr,ar:dt.ar||0,mo:dt.mo||0,sg:dt.sg||"",t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
     ok=true;
   }catch(e){
@@ -463,11 +473,11 @@ async function vCheck(){
   if(!S.userKey||!D.t||V!="main"||busy||SR||WT||polling||FL){vNext();return}
   try{
     const d=await readDatesSafe();
-    if(newer(d,{ar:D.ar,mo:D.mo},true)){await sync();VN=0}
+    if(newer(d,{ar:D.ar,mo:D.mo,sg:D.sg},true)){await sync();VN=0}
   }catch(e){}
   vNext();
 }
-const newer=(d,b,withMo)=>d.ar>(b.ar||0)||(withMo&&d.mo>(b.mo||0));
+const newer=(d,b,withMo)=>d.ar>(b.ar||0)||(withMo&&(d.mo>(b.mo||0)||(!!d.sg&&!!b.sg&&d.sg!==b.sg)));
 /* Dates relevées à l'ouverture du site : servent seulement si on revient avec la touche Retour */
 async function startBase(){
   const w=WT={base:null};
