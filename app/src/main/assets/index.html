@@ -84,6 +84,9 @@ header.few .tb{flex:1;min-height:0}
 .todo{margin-bottom:12px}
 .td{position:relative;background:var(--pan);border:1px solid var(--bd);border-radius:10px;padding:9px 12px 24px;margin-bottom:8px;font-size:14px}
 .td b{display:block;margin-bottom:2px}
+.td.tr{padding-right:84px}
+.ct2{position:absolute;right:12px;top:9px;font-weight:700;font-size:14px;color:var(--tx)}
+.ct2.ok{color:var(--ok)}
 .td div{color:var(--tx);font-size:14px}
 .sc{margin:14px 0 6px}
 .sum.rd.sc{text-align:center;font-size:16px}
@@ -118,8 +121,8 @@ const $=s=>document.querySelector(s);
 const LN={fr:"Français",en:"Anglais"};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let S={};try{S=JSON.parse(localStorage.getItem("lt_cfg")||"{}")}catch(e){}
-{const o=S.on||{};S.on={p:o.p!==undefined?o.p:true,a:o.a!==undefined?o.a:(o.r!==undefined?o.r:true),q:!!o.q,w:!!o.w}}
-{const d=["w","p","a","q"],t=[...new Set(Array.isArray(S.tabs)?S.tabs.filter(k=>d.includes(k)):[])];d.forEach(k=>{if(!t.includes(k))t.push(k)});S.tabs=t}
+{const o=S.on||{};S.on={p:o.p!==undefined?o.p:true,a:o.a!==undefined?o.a:(o.r!==undefined?o.r:true),q:!!o.q,w:!!o.w,e:!!o.e}}
+{const d=["w","p","a","q","e"],t=[...new Set(Array.isArray(S.tabs)?S.tabs.filter(k=>d.includes(k)):[])];d.forEach(k=>{if(!t.includes(k))t.push(k)});S.tabs=t}
 if(S.show===undefined)S.show=(S.hide===false);
 let D={groups:[],tasks:[],t:0};
 try{const x=JSON.parse(localStorage.getItem("lt_data")||"null");if(x&&x.v===2)D=x}catch(e){}
@@ -134,13 +137,24 @@ function http(url,h,m,b){
   return fetch(url,{method:m||"GET",headers:h,body:b}).then(async r=>({status:r.status,body:await r.text(),headers:{"mcp-session-id":r.headers.get("mcp-session-id")}}));
 }
 
-/* --- Écran allumé --- */
-let WL=null;
-function awake(){
-  const on=!!S.awake;
+/* --- Écran allumé : S.awm = minutes (0 = Non, le téléphone gère). Le compteur repart à chaque toucher. --- */
+let WL=null,AT=null,LB=0;
+function kon(on){
   if(window.NativeHttp&&typeof NativeHttp.keepOn!="undefined"){NativeHttp.keepOn(on);return}
-  try{if(on&&navigator.wakeLock)navigator.wakeLock.request("screen").then(l=>{WL=l}).catch(()=>{});else if(WL){WL.release();WL=null}}catch(e){}
+  try{
+    if(on&&navigator.wakeLock){if(!WL)navigator.wakeLock.request("screen").then(l=>{WL=l;l.addEventListener("release",()=>{if(WL===l)WL=null})}).catch(()=>{})}
+    else if(!on&&WL){WL.release();WL=null}
+  }catch(e){}
 }
+function awake(){
+  clearTimeout(AT);AT=null;
+  const m=+S.awm||0;
+  if(!m||document.visibilityState=="hidden"){kon(false);return}
+  kon(true);
+  AT=setTimeout(()=>{AT=null;kon(false)},m*60000);
+}
+function bump(){const n=Date.now();if(n-LB<1000)return;LB=n;if(+S.awm)awake()}
+["pointerdown","touchstart","scroll"].forEach(e=>addEventListener(e,bump,{passive:true,capture:true}));
 
 /* --- Lecture des besoins : le calcul est fait par ArcTracker, l'appli ne fait que l'afficher --- */
 async function mpost(b){
@@ -228,6 +242,15 @@ function reqText(x){
   const n=x.amountRequired,en=(S.lang||"fr")=="en";
   if(x.kind=="damage_tiers"&&x.requirement=="ArcDamage")return (en?"ARC damage: ":"Dégâts aux ARC : ")+n;
   return (x.requirement||"")+(n&&x.kind!="damage_tiers"?" (×"+n+")":"");
+}
+/* Épreuves (Trials) de la semaine : score lu dans le jeu + carte si l'épreuve est limitée à une carte */
+async function fetchTrials(lang){
+  try{
+    const [my,wk]=await Promise.all([callTool("get_my_trials",{language:lang}),callTool("get_trials",{language:lang,rewardItems:0}).catch(()=>null)]);
+    if(my.endsAt&&Date.parse(my.endsAt)<Date.now())return [];
+    const mp={};((wk&&wk.trials)||[]).forEach(t=>{if((t.maps||[]).length)mp[t.name]=t.maps});
+    return (my.trials||[]).map(t=>({n:t.name,m:mp[t.name]||[],sc:+t.score||0,ms:(t.milestones||[]).map(x=>+x.score)}));
+  }catch(e){return []}
 }
 async function fetchProjects(lang){
   const out=[];
@@ -334,15 +357,15 @@ async function sync(){
     const l1=S.lang||"fr",l2=S.lang2||"";
     await mcpInit();
     const dt0=readDates().catch(()=>({ar:0,mo:0}));
-    const pj0=fetchProjects(l1);
+    const pj0=fetchProjects(l1),tr0=fetchTrials(l1);
     const g1=await fetchNeeds(l1);
     const two=!!(l2&&l2!=l1);
     const [n2,tasks,ux]=await Promise.all([two?names2(g1,l2):{},fetchTasks(g1,l1),fetchUnlock(g1,l1)]);
-    const pj=await pj0;
+    const pj=await pj0,tr=await tr0;
     const cg=conv(g1,n2).concat(ux);
     if(two){try{await fillNames(cg,l2)}catch(e){}}
     const dt=await dt0;
-    D={v:2,groups:cg,tasks,pj,ar:dt.ar||0,mo:dt.mo||0,t:Date.now()};
+    D={v:2,groups:cg,tasks,pj,tr,ar:dt.ar||0,mo:dt.mo||0,t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
     ok=true;
   }catch(e){
@@ -470,8 +493,8 @@ window.__siteClosed=async(c,raw)=>{
 
 /* --- Affichage --- */
 function ie(el){const c=(el.dataset.f||"").split("|").filter(Boolean);if(c.length){el.dataset.f=c.slice(1).join("|");el.src=c[0]}else el.style.visibility="hidden"}
-const TL={w:"Atelier",p:"Projet",a:"Amplification",q:"Quête"};
-const TP={w:"Ateliers",p:"Projets",a:"Amplifications",q:"Quêtes"};
+const TL={w:"Atelier",p:"Projet",a:"Amplification",q:"Quête",e:"Épreuves"};
+const TP={w:"Ateliers",p:"Projets",a:"Amplifications",q:"Quêtes",e:"Épreuves"};
 const sv=x=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+x+'</svg>';
 const EO='<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>';
 const EY=on=>sv(on?EO:EO+'<path d="M4 20 20 4"/>').replace('<svg ','<svg class="ey" ');
@@ -479,6 +502,7 @@ const IC={
   w:sv('<g transform="rotate(45 12 12)"><path d="M18.5 4H9.8C6.8 4 4.7 6.6 4.2 9.6H10.3V19.2A1.7 1.7 0 0 0 13.7 19.2V9.6H18.5Z"/></g>'),
   p:sv('<path d="M12 3.5 21.5 20H2.5Z"/><path d="M8.7 16.5 12 11l3.3 5.5"/>'),
   q:sv('<path d="M12 2.5 21.5 12 12 21.5 2.5 12Z"/><path d="M12 9.7 17.5 15.2 12 20.7 6.5 15.2Z" fill="currentColor"/>'),
+  e:sv('<path d="M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5A3.5 3.5 0 0 1 16.5 11M12 14v4M8.5 20h7"/>'),
   a:sv('<path d="M3.5 6.5h17.5a1 1 0 0 1 1 1V11H2.5V7.5a1 1 0 0 1 1-1Z"/><path d="M5 6.5V5.2h2v1.3M18.5 6.5V5.2h2v1.3M9 8.8h5"/><path d="M5.2 11 4 19.5h5l1.2-4.5h3.8c.7 0 1.2-.5 1.4-1.2L16 11M12.3 11.6v2"/>')
 };
 /* Peu d'onglets : le bas du dernier onglet est aligné sur le bas du petit texte sous le bouton */
@@ -521,6 +545,7 @@ function hasWork(k,al){
   if(!D.t)return true;
   if(k=="a"&&(D.tasks||[]).length)return true;
   if(k=="p"&&(D.pj||[]).length)return true;
+  if(k=="e")return (D.tr||[]).length>0;
   return al.some(n=>n.miss>0&&n.tb.includes(k));
 }
 function main(v){
@@ -546,11 +571,14 @@ function main(v){
     const pc=c=>'<div class="td'+(c.cur?'':' rd')+'"><b>'+esc(c.n+' · étape '+c.ph+' : '+c.pn)+'</b>'+c.r.map(t=>'<div>'+esc(t)+'</div>').join("")+icons(["p"])+'</div>';
     const pTop=pjs.filter(c=>c.cur),pBlk=pjs.filter(c=>!c.cur);
     const pjH=pTop.length?'<div class="todo">'+pTop.map(pc).join("")+'</div>':"";
-    [["a",tkH],["p",pjH]].sort((x,y)=>S.tabs.indexOf(x[0])-S.tabs.indexOf(y[0])).forEach(x=>{h+=x[1]});
+    const trs=(S.on.e?(D.tr||[]):[]).map(t=>{const nx=t.ms.find(x=>t.sc<x);return{n:t.n,m:t.m,sc:t.sc,done:t.ms.length>0&&nx==null,tg:nx!=null?nx:(t.ms[t.ms.length-1]||0)}}).filter(t=>S.show||!t.done).sort((x,y)=>x.done-y.done);
+    const tc=t=>'<div class="td tr"><span class="ct2'+(t.done?' ok':'')+'">'+t.sc+'/'+t.tg+'</span><b>'+esc(t.n)+'</b>'+(t.m.length?'<div>'+esc('Carte : '+t.m.join(", "))+'</div>':'')+icons(["e"])+'</div>';
+    const trH=trs.length?'<div class="todo">'+trs.map(tc).join("")+'</div>':"";
+    [["a",tkH],["p",pjH],["e",trH]].sort((x,y)=>S.tabs.indexOf(x[0])-S.tabs.indexOf(y[0])).forEach(x=>{h+=x[1]});
     const sec=ordr(a.filter(n=>!n.bot)),bt=ordr(a.filter(n=>n.bot));
     if(sec.length)h+='<div class="grid">'+sec.map(n=>tile(n,0)).join("")+'</div>';
     if(bt.length||pBlk.length)h+='<div class="sum rd sc">Objets bloqués par une étape préalable.</div>'+(pBlk.length?'<div class="todo">'+pBlk.map(pc).join("")+'</div>':'')+(bt.length?'<div class="grid">'+bt.map(n=>tile(n,1)).join("")+'</div>':'');
-    if(!tkH&&!pjH&&!sec.length&&!bt.length&&!pBlk.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>';
+    if(!tkH&&!pjH&&!trH&&!sec.length&&!bt.length&&!pBlk.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>';
   }
   v.innerHTML=h;
 }
@@ -612,18 +640,19 @@ function cfg(v){
   <div class="f"><span>Clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}"></div>
   <div class="f"><span>Langue principale</span><select id="lg"><option value="fr">Français</option><option value="en">Anglais</option></select></div>
   <div class="f"><span>Langue secondaire</span><select id="lg2"></select></div>
-  <label class="t"><input type="checkbox" id="aw" ${S.awake?"checked":""}>Garder l’écran allumé</label>
+  <div class="f"><span>Garder l’écran allumé</span><select id="aw"><option value="0">Non</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option></select></div>
   <label class="t"><input type="checkbox" id="sh" ${S.show?"checked":""}>Afficher les objets déjà collectés</label>
   <button id="ro" style="width:100%">Réinitialiser l’ordre des objets</button>
   <div class="row"><button class="p" id="sv">Enregistrer les réglages</button><button id="bk">Retour</button></div>`;
   $("#lg").value=S.lang||"fr";
+  $("#aw").value=String(+S.awm||0);
   fl2(S.lang2||"");
   $("#lg").onchange=()=>fl2($("#lg2").value);
   $("#ro").onclick=()=>{S.ord=[];save();status("Ordre des objets réinitialisé.")};
   $("#bk").onclick=()=>{V="main";render();stamp()};
   $("#sv").onclick=async()=>{
     const k=S.userKey,l=S.lang||"fr",l2=S.lang2||"";
-    S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.lang2=$("#lg2").value;S.awake=$("#aw").checked;S.show=$("#sh").checked;
+    S.userKey=$("#uk").value.trim();S.lang=$("#lg").value;S.lang2=$("#lg2").value;S.awm=+$("#aw").value||0;delete S.awake;S.show=$("#sh").checked;
     save();awake();
     if(!(S.userKey!==k||S.lang!==l||S.lang2!==l2||!D.t)){V="main";render();stamp();return}
     const b=$("#sv");b.disabled=true;$("#bk").disabled=true;
@@ -647,7 +676,7 @@ function render(){
 $("#tg").onclick=e=>{const b=e.target.closest&&e.target.closest(".tb");if(!b||Date.now()<noClick)return;const c=b.dataset.c;S.on[c]=!S.on[c];save();render()};
 $("#sync").onclick=()=>{const u="https://arctracker.io/fr";FL=null;MSG=null;setBusy(busy);if(window.NativeHttp&&NativeHttp.openSite){startBase();NativeHttp.openSite(u)}else{let w=null;try{w=window.open(u,"_blank")}catch(e){}if(!w)location.href=u}};
 $("#gear").onclick=()=>{V="cfg";render()};
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){awake();tickAgo();poll()}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){awake();tickAgo();poll()}else awake()});
 awake();
 if(!S.userKey)V="cfg";
 render();paint();
