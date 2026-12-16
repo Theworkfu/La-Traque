@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -13,6 +14,7 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -25,32 +27,48 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String SITE_HOME = "https://arctracker.io/";
-    // Lit, sur la page du site, le message affiché à côté du bouton de synchro (texte, couleur, icône).
-    private static final String EXTRACT_JS =
+    // Lit l'état du bouton de synchro du site (en cours / prêt) et le message affiché à droite du bouton (texte, couleur, icône).
+    private static final String STATE_JS =
             "(function(){try{"
             + "var n=function(s){return (s||'').replace(/\\s+/g,' ').trim()};"
-            + "var all=document.querySelectorAll('button,[role=button],a'),b=null,i,t;"
+            + "var all=document.querySelectorAll('button,[role=button],a'),b=null,i,t,st='none';"
             + "for(i=0;i<all.length;i++){t=n(all[i].innerText).toLowerCase();"
-            + "if(t.indexOf('synchroniser maintenant')>-1||t.indexOf('resynchroniser dans')>-1||t.indexOf('synchronisation en cours')>-1){b=all[i];break}}"
-            + "if(!b)return '';"
-            + "var el=b,m=null,k,j,kids,c,tx;"
-            + "for(k=0;k<4&&!m&&el.parentElement;k++){"
-            + "el=el.parentElement;kids=el.children;"
-            + "for(j=0;j<kids.length;j++){c=kids[j];"
-            + "if(c===b||c.contains(b)||b.contains(c))continue;"
-            + "tx=n(c.innerText);"
-            + "if(tx&&!/^synchronis[\u00e9e] il y a/i.test(tx)){m=c;break}}}"
-            + "if(!m)return '';"
-            + "var txt=n(m.innerText),col=getComputedStyle(m).color,w=document.createTreeWalker(m,NodeFilter.SHOW_TEXT),x;"
-            + "while((x=w.nextNode())){if(n(x.nodeValue)){col=getComputedStyle(x.parentElement).color;break}}"
-            + "var sv=m.querySelector('svg');"
-            + "return JSON.stringify({t:txt,c:col,s:sv?sv.outerHTML.slice(0,3000):''});"
-            + "}catch(e){return ''}})()";
+            + "if(t.indexOf('synchronisation en cours')>-1){b=all[i];st='running';break}"
+            + "if(t.indexOf('synchroniser maintenant')>-1||t.indexOf('resynchroniser dans')>-1){b=all[i];st='idle';break}}"
+            + "if(!b)return JSON.stringify({st:'none'});"
+            + "var r=b.getBoundingClientRect(),w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),x,p,q,rg,cand=[];"
+            + "while((x=w.nextNode())){"
+            + "if(!n(x.nodeValue))continue;"
+            + "p=x.parentElement;if(!p||b.contains(p))continue;"
+            + "rg=document.createRange();rg.selectNodeContents(x);q=rg.getBoundingClientRect();"
+            + "if(q.width<=0||q.height<=0)continue;"
+            + "if(q.left>=r.right-2&&q.top<r.bottom&&q.bottom>r.top)cand.push({x:x,p:p,l:q.left,rt:q.right});"
+            + "}"
+            + "if(!cand.length)return JSON.stringify({st:st});"
+            + "cand.sort(function(a,c){return a.l-c.l});"
+            + "var txt=n(cand[0].x.nodeValue),end=cand[0].rt,k;"
+            + "for(k=1;k<cand.length;k++){if(cand[k].l<=end+24){txt+=' '+n(cand[k].x.nodeValue);end=Math.max(end,cand[k].rt)}else break}"
+            + "var col=getComputedStyle(cand[0].p).color,sv='',sl=cand[0].l,svs=document.querySelectorAll('svg'),best=null,bl=-1;"
+            + "for(k=0;k<svs.length;k++){q=svs[k].getBoundingClientRect();"
+            + "if(q.width<=0||b.contains(svs[k]))continue;"
+            + "if(q.left>=r.right-2&&q.right<=sl+6&&q.top<r.bottom&&q.bottom>r.top&&q.left>bl){best=svs[k];bl=q.left}}"
+            + "if(best)sv=best.outerHTML.slice(0,3000);"
+            + "return JSON.stringify({st:st,t:txt,c:col,s:sv});"
+            + "}catch(e){return JSON.stringify({st:'none'})}})()";
 
     private WebView web;   // l'appli (avec la passerelle NativeHttp)
     private WebView site;  // le site arctracker.io (sans passerelle), posé sous l'appli ou par-dessus
     private boolean siteOn = false;
     private boolean clearHist = false;
+    // 0 = rien à surveiller, 1 = site ouvert : on attend « Synchronisation en cours », 2 = appli au premier plan : on attend la fin
+    private int phase = 0;
+    private long phaseT0 = 0;
+    private final Runnable watcher = new Runnable() {
+        @Override
+        public void run() {
+            watch();
+        }
+    };
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
 
@@ -112,15 +130,85 @@ public class MainActivity extends Activity {
         siteOn = true;
         site.bringToFront();
         site.requestFocus();
+        phase = 1;
+        phaseT0 = SystemClock.uptimeMillis();
+        ui.removeCallbacks(watcher);
+        ui.postDelayed(watcher, 800);
     }
 
-    /** Remet l'appli au premier plan, lit le message du site et prévient l'appli (qui décide de recopier ou non). */
+    /** Décode la valeur renvoyée par evaluateJavascript (chaîne JSON) en texte brut. */
+    private String decode(String v) {
+        if (v == null) return "";
+        try {
+            Object o = new JSONTokener(v).nextValue();
+            return o instanceof String ? (String) o : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Surveille la page du site : « Synchronisation en cours » -> retour à l'appli ; fin de synchro -> on prévient l'appli. */
+    private void watch() {
+        if (phase == 0) return;
+        if (SystemClock.uptimeMillis() - phaseT0 > 180000) { // 3 minutes maximum
+            if (phase == 2) notifyDone();
+            phase = 0;
+            return;
+        }
+        site.evaluateJavascript(STATE_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String v) {
+                onState(decode(v));
+            }
+        });
+    }
+
+    private void onState(String json) {
+        String st = "none";
+        try {
+            st = new JSONObject(json).optString("st", "none");
+        } catch (Exception e) {
+            // page pas encore chargée
+        }
+        if (phase == 1 && siteOn && "running".equals(st)) {
+            phase = 2;
+            siteOn = false;
+            web.bringToFront();
+            web.requestFocus();
+            web.evaluateJavascript("window.__siteRunning&&window.__siteRunning()", null);
+        } else if (phase == 2 && "idle".equals(st)) {
+            phase = 0;
+            ui.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    notifyDone();
+                }
+            }, 700);
+            return;
+        }
+        if (phase == 1) ui.postDelayed(watcher, 400);
+        else if (phase == 2) ui.postDelayed(watcher, 1000);
+    }
+
+    /** La synchro du site est finie : on lit son message et on prévient l'appli. */
+    private void notifyDone() {
+        site.evaluateJavascript(STATE_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String v) {
+                web.evaluateJavascript("window.__siteDone&&window.__siteDone(" + (v == null ? "null" : v) + ")", null);
+            }
+        });
+    }
+
+    /** Retour manuel (touche Retour) : l'appli passe au premier plan, on lit le message du site et on prévient l'appli. */
     private void hideSite(final boolean clicked) {
         if (!siteOn) return;
         siteOn = false;
+        phase = 0;
+        ui.removeCallbacks(watcher);
         web.bringToFront();
         web.requestFocus();
-        site.evaluateJavascript(EXTRACT_JS, new ValueCallback<String>() {
+        site.evaluateJavascript(STATE_JS, new ValueCallback<String>() {
             @Override
             public void onReceiveValue(String v) {
                 web.evaluateJavascript("window.__siteClosed&&window.__siteClosed(" + clicked + ","
@@ -141,6 +229,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        phase = 0;
+        ui.removeCallbacks(watcher);
         pool.shutdownNow();
         site.destroy();
         super.onDestroy();
