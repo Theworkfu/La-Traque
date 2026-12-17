@@ -114,6 +114,7 @@ header.few .tb{flex:1;min-height:0}
 input[type=password],input[type=text],select{font:inherit;color:var(--tx);background:var(--pan);border:1px solid var(--bd);border-radius:10px;padding:9px 10px;width:100%}
 label.t{display:flex;gap:8px;align-items:center;margin:10px 0;color:var(--tx)}
 label.t input{width:auto}
+.kr{display:flex;gap:8px;align-items:stretch}.kr input{flex:1;min-width:0;width:auto}.kr button{flex:none;width:auto;white-space:nowrap;padding:0 12px}
 .row{display:flex;gap:8px;margin-top:8px}.row .p{flex:1}
 </style>
 </head>
@@ -645,7 +646,7 @@ function main(v){
   if(!S.show)a=a.filter(n=>n.miss>0);
   const ordr=arr=>{
     const tr=n=>n.t1>0?1:n.fr.length>0?2:3;
-    arr=arr.slice().sort((x,y)=>(x.pr-y.pr)||(fv(ik(y))-fv(ik(x)))||(tr(x)-tr(y))||(tr(x)==1?y.t1-x.t1:tr(x)==2?y.fr.length-x.fr.length:0)||(x.miss-y.miss)||x.nm.localeCompare(y.nm,"fr"));
+    arr=arr.slice().sort((x,y)=>(fv(ik(y))-fv(ik(x)))||(x.pr-y.pr)||(tr(x)-tr(y))||(tr(x)==1?y.t1-x.t1:tr(x)==2?y.fr.length-x.fr.length:0)||(x.miss-y.miss)||x.nm.localeCompare(y.nm,"fr"));
     return arr.filter(n=>n.miss>0||fv(ik(n))).concat(arr.filter(n=>!(n.miss>0||fv(ik(n)))));
   };
   const any=Object.values(S.on).some(Boolean);
@@ -655,19 +656,25 @@ function main(v){
   else if(!D.t)h+='<div class="empty">Aucune donnée pour le moment.</div>';
   else{
     /* Missions texte en haut ; ensuite tous les objets dans une seule grille (à récupérer d'abord, collectés à la suite) ; bloqués en bas */
-    const tkH=!(S.on.a&&(D.tasks||[]).length)?"":'<div class="todo">'+D.tasks.slice().sort((x,y)=>fv("t:"+y.n)-fv("t:"+x.n)).map(t=>'<div class="td'+(fv("t:"+t.n)?' fv':'')+'" data-k="'+esc("t:"+t.n)+'">'+(fv("t:"+t.n)?'<span class="sr">★</span>':'')+esc((t.o||[]).length?t.o.join(" · "):t.n)+icons(["a"])+'</div>').join("")+'</div>';
+    const fk=(k,h)=>[fv(k),h];
+    const tkA=!(S.on.a&&(D.tasks||[]).length)?[]:D.tasks.map(t=>{const k="t:"+t.n;return fk(k,'<div class="td'+(fv(k)?' fv':'')+'" data-k="'+esc(k)+'">'+(fv(k)?'<span class="sr">★</span>':'')+esc((t.o||[]).length?t.o.join(" · "):t.n)+icons(["a"])+'</div>')});
     const pjs=S.on.p?(D.pj||[]):[];
-    const pc=c=>'<div class="td'+(c.cur?'':' rd')+(fv("pj:"+c.n+"|"+c.ph)?' fv':'')+'" data-k="'+esc("pj:"+c.n+"|"+c.ph)+'">'+(fv("pj:"+c.n+"|"+c.ph)?'<span class="sr">★</span>':'')+'<b>'+esc(c.n+' · étape '+c.ph+' : '+c.pn)+'</b>'+c.r.map(t=>'<div>'+esc(t)+'</div>').join("")+icons(["p"])+'</div>';
-    const pTop=pjs.filter(c=>c.cur).sort((x,y)=>fv("pj:"+y.n+"|"+y.ph)-fv("pj:"+x.n+"|"+x.ph)),pBlk=pjs.filter(c=>!c.cur).sort((x,y)=>fv("pj:"+y.n+"|"+y.ph)-fv("pj:"+x.n+"|"+x.ph));
-    const pjH=pTop.length?'<div class="todo">'+pTop.map(pc).join("")+'</div>':"";
-    const trs=(S.on.e?(D.tr||[]):[]).map(t=>{const nx=t.ms.find(x=>t.sc<x);return{n:t.n,m:t.m,sc:t.sc,done:t.ms.length>0&&nx==null,tg:nx!=null?nx:(t.ms[t.ms.length-1]||0)}}).filter(t=>S.show||!t.done).sort((x,y)=>(fv("tr:"+y.n)-fv("tr:"+x.n))||(x.done-y.done));
+    const pcK=c=>"pj:"+c.n+"|"+c.ph;
+    const pc=c=>'<div class="td'+(c.cur?'':' rd')+(fv(pcK(c))?' fv':'')+'" data-k="'+esc(pcK(c))+'">'+(fv(pcK(c))?'<span class="sr">★</span>':'')+'<b>'+esc(c.n+' · étape '+c.ph+' : '+c.pn)+'</b>'+c.r.map(t=>'<div>'+esc(t)+'</div>').join("")+icons(["p"])+'</div>';
+    const pTop=pjs.filter(c=>c.cur),pBlk=pjs.filter(c=>!c.cur).sort((x,y)=>fv(pcK(y))-fv(pcK(x)));
+    const pjA=pTop.map(c=>fk(pcK(c),pc(c)));
+    const trs=(S.on.e?(D.tr||[]):[]).map(t=>{const nx=t.ms.find(x=>t.sc<x);return{n:t.n,m:t.m,sc:t.sc,done:t.ms.length>0&&nx==null,tg:nx!=null?nx:(t.ms[t.ms.length-1]||0)}}).filter(t=>S.show||!t.done).sort((x,y)=>x.done-y.done);
     const tc=t=>'<div class="td tr'+(fv("tr:"+t.n)?' fv':'')+'" data-k="'+esc("tr:"+t.n)+'">'+(fv("tr:"+t.n)?'<span class="sr">★</span>':'')+'<span class="ct2'+(t.done?' ok':'')+'">'+t.sc+'/'+t.tg+'</span><b>'+esc(t.n)+'</b>'+(t.m.length?'<div>'+esc('Carte : '+t.m.join(", "))+'</div>':'')+icons(["e"])+'</div>';
-    const trH=trs.length?'<div class="todo">'+trs.map(tc).join("")+'</div>':"";
-    [["a",tkH],["p",pjH],["e",trH]].sort((x,y)=>S.tabs.indexOf(x[0])-S.tabs.indexOf(y[0])).forEach(x=>{h+=x[1]});
+    const trA=trs.map(t=>fk("tr:"+t.n,tc(t)));
+    const secs=[["a",tkA],["p",pjA],["e",trA]].sort((x,y)=>S.tabs.indexOf(x[0])-S.tabs.indexOf(y[0]));
+    const favs=secs.flatMap(x=>x[1].filter(c=>c[0]).map(c=>c[1]));
+    if(favs.length)h+='<div class="todo">'+favs.join("")+'</div>';
+    secs.forEach(x=>{const r=x[1].filter(c=>!c[0]).map(c=>c[1]);if(r.length)h+='<div class="todo">'+r.join("")+'</div>'});
+    const hasTxt=secs.some(x=>x[1].length);
     const sec=ordr(a.filter(n=>!n.bot)),bt=ordr(a.filter(n=>n.bot));
     if(sec.length)h+='<div class="grid">'+sec.map(n=>tile(n,0)).join("")+'</div>';
     if(bt.length||pBlk.length)h+='<div class="sum rd sc">Objets bloqués par une étape préalable.</div>'+(pBlk.length?'<div class="todo">'+pBlk.map(pc).join("")+'</div>':'')+(bt.length?'<div class="grid">'+bt.map(n=>tile(n,1)).join("")+'</div>':'');
-    if(!tkH&&!pjH&&!trH&&!sec.length&&!bt.length&&!pBlk.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>';
+    if(!hasTxt&&!sec.length&&!bt.length&&!pBlk.length)h+='<div class="empty">Rien à ramasser pour cette sélection.</div>';
   }
   v.innerHTML=h;
 }
@@ -719,8 +726,9 @@ document.addEventListener("contextmenu",e=>{if(e.target.closest&&e.target.closes
 /* --- Étoile : appui long sur une case (objet ou texte de mission) = la remonte en haut de sa catégorie ; ré-appui long = la remet à sa place --- */
 let stT=null,stC=null,stX=0,stY=0;
 const fv=k=>(S.fav||[]).includes(k)?1:0;
-/* clé d'étoile d'un objet : propre à la catégorie (onglet) où sa case est rangée */
-const ik=n=>"i:"+n.id+"@"+S.tabs[n.pr];
+/* clé d'étoile d'un objet */
+const ik=n=>"i:"+n.id;
+if(S.fav)S.fav=[...new Set(S.fav.map(k=>String(k).replace(/^(i:[^@]+)@.*$/,"$1")))];
 function toggleFav(k){
   const a=S.fav||[];S.fav=a.includes(k)?a.filter(x=>x!==k):a.concat(k);
   save();try{navigator.vibrate&&navigator.vibrate(25)}catch(e){}
@@ -743,20 +751,18 @@ function fl2(cur){
   $("#lg2").value=cur==o?o:"";
 }
 function cfg(v){
-  v.innerHTML=`<div class="help"><b>Ta clé personnelle</b> (arc_u1_…) : à créer dans les réglages du site arctracker.io, rubrique Accès développeur. Une seule clé suffit. Elle reste sur ton téléphone.</div>
-  <div class="f"><span>Clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}" ${S.userKey?"readonly":""}></div>
-  ${S.userKey?'<button id="ukb" style="width:100%">Modifier la clé</button>':""}
+  v.innerHTML=`<div class="help"><b>Ta clé personnelle API</b> (arc_u1_…) : à créer dans les réglages du site arctracker.io, rubrique Accès développeur. Une seule clé suffit. Elle reste sur ton téléphone.</div>
+  <div class="f"><span>Clé personnelle API</span><div class="kr"><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}" ${S.userKey?"readonly":""}>${S.userKey?'<button id="ukb">Modifier la clé</button>':""}</div></div>
   <div class="f"><span>Langue principale</span><select id="lg"><option value="fr">Français</option><option value="en">Anglais</option></select></div>
   <div class="f"><span>Langue secondaire</span><select id="lg2"></select></div>
   <div class="f"><span>Garder l’écran allumé</span><select id="aw"><option value="0">Non</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option></select></div>
   <label class="t"><input type="checkbox" id="sh" ${S.show?"checked":""}>Afficher les objets déjà collectés</label>
-  <div class="row"><button class="p" id="sv">Enregistrer les réglages</button><button id="bk">Retour</button></div>`;
-  if($("#ukb")){let uc=0;$("#ukb").onclick=()=>{
+  <div class="row"><button id="bk">Retour</button><button class="p" id="sv">Enregistrer les réglages</button></div>`;
+  if($("#ukb"))$("#ukb").onclick=()=>{
     const b=$("#ukb"),u=$("#uk");
-    if(!u.readOnly){u.readOnly=true;b.textContent="Modifier la clé";return}
-    if(!uc){b.textContent="Confirmer : modifier la clé ?";uc=setTimeout(()=>{uc=0;b.textContent="Modifier la clé"},4000);return}
-    clearTimeout(uc);uc=0;u.readOnly=false;b.textContent="Verrouiller la clé";u.focus();
-  }}
+    if(u.readOnly){u.readOnly=false;b.textContent="Verrouiller la clé";u.focus()}
+    else{u.readOnly=true;b.textContent="Modifier la clé"}
+  };
   $("#lg").value=S.lang||"fr";
   $("#aw").value=String(+S.awm||0);
   fl2(S.lang2||"");
