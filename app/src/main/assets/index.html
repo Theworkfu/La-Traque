@@ -263,18 +263,28 @@ async function fetchTrials(lang){
     return (my.trials||[]).map(t=>({n:t.name,m:mp[t.name]||[],sc:+t.score||0,ms:(t.milestones||[]).map(x=>+x.score)}));
   }catch(e){return []}
 }
-/* Quêtes accessibles : nombre de quêtes qui s'ouvrent juste derrière (lu une fois par quête, gardé 3 jours) */
+/* Quêtes : suites directes (nx) et nombre total de quêtes derrière, tout le long de la chaîne (dc). Lu une fois par quête, gardé 3 jours */
 async function fillQNext(cg,lang){
-  let cache={};try{cache=JSON.parse(localStorage.getItem("lt_qn")||"{}")}catch(e){}
-  const now=Date.now(),gs=cg.filter(g=>g.c=="q"&&!g.b&&g.qi);
-  const todo=[...new Set(gs.map(g=>g.qi))].filter(id=>!cache[id]||now-cache[id][1]>3*86400000);
-  for(let i=0;i<todo.length;i+=5){
-    await Promise.all(todo.slice(i,i+5).map(async id=>{
-      try{const q=await callTool("get_quest",{id,language:lang});cache[id]=[(q.nextQuests||[]).length,now]}catch(e){}
-    }));
+  let cache={};try{cache=JSON.parse(localStorage.getItem("lt_qn2")||"{}")}catch(e){}
+  const now=Date.now(),TTL=3*86400000,gs=cg.filter(g=>g.c=="q"&&g.qi);
+  const fresh=id=>cache[id]&&now-cache[id][1]<=TTL;
+  const nid=x=>typeof x=="string"?x:(x&&(x.id||x.slug||x.questId))||"";
+  let budget=150,seen=new Set,todo=[...new Set(gs.map(g=>g.qi))];
+  while(todo.length&&budget>0){
+    const need=todo.filter(id=>id&&!seen.has(id));
+    need.forEach(id=>seen.add(id));
+    const stale=need.filter(id=>!fresh(id)).slice(0,budget);
+    budget-=stale.length;
+    for(let i=0;i<stale.length;i+=5){
+      await Promise.all(stale.slice(i,i+5).map(async id=>{
+        try{const q=await callTool("get_quest",{id,language:lang}),L=q.nextQuests||[];cache[id]=[L.map(nid).filter(Boolean),now,L.length]}catch(e){}
+      }));
+    }
+    todo=[];need.forEach(id=>{((cache[id]&&cache[id][0])||[]).forEach(n=>{if(!seen.has(n))todo.push(n)})});
   }
-  try{localStorage.setItem("lt_qn",JSON.stringify(cache))}catch(e){}
-  gs.forEach(g=>{g.nx=(cache[g.qi]||[0])[0]});
+  try{localStorage.setItem("lt_qn2",JSON.stringify(cache))}catch(e){}
+  const desc=id=>{const v=new Set,st=[id];while(st.length){const c=st.pop();((cache[c]&&cache[c][0])||[]).forEach(n=>{if(n!==id&&!v.has(n)){v.add(n);st.push(n)}})}return v.size};
+  gs.forEach(g=>{const c=cache[g.qi];g.nx=c?(c[2]!=null?c[2]:c[0].length):0;g.dc=Math.max(desc(g.qi),g.nx)});
 }
 /* Résumé de synchro : éléments ajoutés / retirés par catégorie */
 function keysOf(x){
@@ -618,11 +628,11 @@ function alloc(on){
     g.items.forEach(([id,nm,need,own,miss,nm2])=>{
       R[id]=Math.max(R[id]||0,own);
       const k=id+"|"+(bot?"x":"a");
-      const n=E[k]||(E[k]={id,nm,nm2:nm2||N2[id]||"",need:0,own:0,miss:0,s:bot?9:0,bk:!!g.b,bot,pr:9,tb:[],t1:0,fr:[]});
+      const n=E[k]||(E[k]={id,nm,nm2:nm2||N2[id]||"",need:0,own:0,miss:0,s:bot?9:0,bk:!!g.b,bot,pr:9,tb:[],t1:0,nx:0,dc:0,fr:[]});
       if(!n.tb.includes(g.c))n.tb.push(g.c);
       /* Tri malin : t1 = nombre d'étapes bloquées juste derrière (ateliers/projets) ; fr = objets différents du stock que l'étape libérerait */
+      if(g.c=="q"&&(g.b||miss>0)){n.nx=Math.max(n.nx,g.nx||0);n.dc=Math.max(n.dc,g.dc||0)}
       if(!g.b&&miss>0){
-        if(g.nx)n.t1=Math.max(n.t1,g.nx);
         if(g.ch)n.t1=Math.max(n.t1,D.groups.filter(h=>h.b&&h.c===g.c&&h.ch&&h.ch[0]===g.ch[0]&&h.ch[1]>g.ch[1]).length);
         const o=g.items.filter(j=>j[0]!==id);
         if(o.length&&o.every(j=>!(j[4]>0)))o.forEach(j=>{if(!n.fr.includes(j[0]))n.fr.push(j[0])});
@@ -650,8 +660,10 @@ function main(v){
   let a=alloc(S.on);
   if(!S.show)a=a.filter(n=>n.miss>0);
   const ordr=arr=>{
-    const tr=n=>n.t1>0?1:n.fr.length>0?2:3;
-    arr=arr.slice().sort((x,y)=>(fv(ik(y))-fv(ik(x)))||(x.pr-y.pr)||(tr(x)-tr(y))||(tr(x)==1?y.t1-x.t1:tr(x)==2?y.fr.length-x.fr.length:0)||(x.miss-y.miss)||x.nm.localeCompare(y.nm,"fr"));
+    const isq=n=>S.tabs[n.pr]=="q";
+    const tr=n=>isq(n)?(n.fr.length>0?1:n.nx>0?2:n.dc>0?3:4):(n.t1>0?1:n.fr.length>0?2:3);
+    const sc=n=>{const t=tr(n);return isq(n)?(t==1?n.fr.length:t==2?n.nx:t==3?n.dc:0):(t==1?n.t1:t==2?n.fr.length:0)};
+    arr=arr.slice().sort((x,y)=>(fv(ik(y))-fv(ik(x)))||(x.pr-y.pr)||(tr(x)-tr(y))||(sc(y)-sc(x))||((isq(x)&&isq(y))?y.dc-x.dc:0)||(x.miss-y.miss)||x.nm.localeCompare(y.nm,"fr"));
     return arr.filter(n=>n.miss>0||fv(ik(n))).concat(arr.filter(n=>!(n.miss>0||fv(ik(n)))));
   };
   const any=Object.values(S.on).some(Boolean);
@@ -688,7 +700,7 @@ function main(v){
 let cand=null,dr=null,gh=null,tm=null,iv=null,gEl=null,sx=0,sy=0,px=0,py=0,offX=0,offY=0;
 function dstart(){
   if(!cand||!cand.isConnected)return;
-  dr=cand;cand=null;gEl=dr.parentNode;$("#stw").classList.add("dg");
+  dr=cand;cand=null;gEl=dr.parentNode;clearTimeout(window.dgT);$("#stw").classList.add("dg");
   const r=dr.getBoundingClientRect();offX=px-r.left;offY=py-r.top;
   gh=dr.cloneNode(true);gh.classList.add("ghost");gh.style.width=r.width+"px";
   document.body.appendChild(gh);dr.classList.add("ph");$("#v").style.overflow="hidden";
@@ -708,7 +720,7 @@ function dtick(){
 function dend(){
   clearTimeout(tm);cand=null;
   if(!dr)return;
-  clearInterval(iv);$("#stw").classList.remove("dg");dr.classList.remove("ph");gh.remove();$("#v").style.overflow="";
+  clearInterval(iv);clearTimeout(window.dgT);window.dgT=setTimeout(()=>$("#stw").classList.remove("dg"),2000);dr.classList.remove("ph");gh.remove();$("#v").style.overflow="";
   if(gEl.isConnected){
     if(gEl.id=="tg"){{const nv=[...gEl.children].map(c=>c.dataset.c);let i=0;S.tabs=S.tabs.map(k=>nv.includes(k)?nv[i++]:k)}noClick=Date.now()+500;save();render()}
   }
