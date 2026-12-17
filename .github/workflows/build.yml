@@ -21,7 +21,9 @@ jobs:
           gradle-version: 8.9
       - name: Construire l'APK signé
         run: gradle assembleRelease --no-daemon
+      - name: Renommer l'APK
+        run: mv app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/La Traque.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: La-traque-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          name: La Traque
+          path: app/build/outputs/apk/release/La Traque.apk
