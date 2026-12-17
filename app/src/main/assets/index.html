@@ -84,7 +84,7 @@ header.few .tb{flex:1;min-height:0}
 .sum{color:var(--mut);font-size:13px;margin-bottom:8px}
 .todo{margin-bottom:12px}
 .td{position:relative;background:var(--pan);border:1px solid var(--bd);border-radius:10px;padding:9px 12px 24px;margin-bottom:8px;font-size:14px}
-.td b{display:block;margin-bottom:2px}
+.td b{display:block;margin-bottom:2px;font-weight:400}
 .td.tr{padding-right:84px}
 .ct2{position:absolute;right:12px;top:9px;font-weight:700;font-size:14px;color:var(--tx)}
 .ct2.ok{color:var(--ok)}
@@ -255,6 +255,39 @@ async function fetchTrials(lang){
     return (my.trials||[]).map(t=>({n:t.name,m:mp[t.name]||[],sc:+t.score||0,ms:(t.milestones||[]).map(x=>+x.score)}));
   }catch(e){return []}
 }
+/* Quêtes accessibles : nombre de quêtes qui s'ouvrent juste derrière (lu une fois par quête, gardé 3 jours) */
+async function fillQNext(cg,lang){
+  let cache={};try{cache=JSON.parse(localStorage.getItem("lt_qn")||"{}")}catch(e){}
+  const now=Date.now(),gs=cg.filter(g=>g.c=="q"&&!g.b&&g.qi);
+  const todo=[...new Set(gs.map(g=>g.qi))].filter(id=>!cache[id]||now-cache[id][1]>3*86400000);
+  for(let i=0;i<todo.length;i+=5){
+    await Promise.all(todo.slice(i,i+5).map(async id=>{
+      try{const q=await callTool("get_quest",{id,language:lang});cache[id]=[(q.nextQuests||[]).length,now]}catch(e){}
+    }));
+  }
+  try{localStorage.setItem("lt_qn",JSON.stringify(cache))}catch(e){}
+  gs.forEach(g=>{g.nx=(cache[g.qi]||[0])[0]});
+}
+/* Résumé de synchro : éléments ajoutés / retirés par catégorie */
+function keysOf(x){
+  const k={w:new Set,p:new Set,a:new Set,q:new Set,e:new Set};
+  ((x&&x.groups)||[]).forEach(g=>{if(k[g.c])g.items.forEach(i=>k[g.c].add(i[0]))});
+  ((x&&x.tasks)||[]).forEach(t=>k.a.add("t:"+(t.n||"")));
+  ((x&&x.pj)||[]).forEach(c=>k.p.add("pj:"+c.n+"|"+c.ph));
+  ((x&&x.tr)||[]).forEach(t=>k.e.add("tr:"+t.n));
+  return k;
+}
+function diffText(o,n){
+  if(!o||!o.t)return "Première synchro : données chargées";
+  const a=keysOf(o),b=keysOf(n),p=[];
+  ["w","p","a","q","e"].forEach(c=>{
+    let ad=0,rm=0;
+    b[c].forEach(x=>{if(!a[c].has(x))ad++});
+    a[c].forEach(x=>{if(!b[c].has(x))rm++});
+    if(ad||rm)p.push(TP[c]+" "+(ad?"+"+ad:"")+(ad&&rm?" ":"")+(rm?"−"+rm:""));
+  });
+  return p.length?"Synchro : "+p.join(" · "):"Synchro : aucun élément ajouté ni retiré";
+}
 async function fetchProjects(lang){
   const out=[];
   try{
@@ -334,7 +367,7 @@ function conv(gs,n2){
     const c=cat(g);if(!c)return null;
     let it=g.items||[];
     const mm=(c=="w"||c=="p")?/^(.+?)[_:\-.](\d+)$/.exec(g.id||""):null;
-    return{c,ch:mm?[mm[1],+mm[2]]:null,s:g.kind=="research"?0:g.kind=="upgrade"?1:(c=="w"?3:2),b:blk(g),items:it.map(i=>[i.id,i.name,i.needed||0,i.owned||0,i.missing||0,n2[i.id]||""])};
+    return{c,qi:c=="q"?(g.id||""):"",ch:mm?[mm[1],+mm[2]]:null,s:g.kind=="research"?0:g.kind=="upgrade"?1:(c=="w"?3:2),b:blk(g),items:it.map(i=>[i.id,i.name,i.needed||0,i.owned||0,i.missing||0,n2[i.id]||""])};
   }).filter(Boolean);
 }
 function status(t,e){const s=$("#st");s.dataset.k="";s.style.color="";s.textContent=t;s.className=e?"e":""}
@@ -380,12 +413,15 @@ async function sync(){
     const [n2,tasks,ux]=await Promise.all([two?names2(g1,l2):{},fetchTasks(g1,l1),fetchUnlock(g1,l1)]);
     const pj=await pj0,tr=await tr0;
     const cg=conv(g1,n2).concat(ux);
+    info("Quêtes : lecture des quêtes qui s'ouvrent derrière…");
+    await fillQNext(cg,l1);
     if(two){try{await fillNames(cg,l2)}catch(e){}}
     const dt=await dt0;
+    const old=D;
     D={v:2,groups:cg,tasks,pj,tr,ar:dt.ar||0,mo:dt.mo||0,sg:dt.sg||"",t:Date.now()};
     try{localStorage.setItem("lt_data",JSON.stringify(D))}catch(e){}
     ok=true;
-    info("Terminé en "+((Date.now()-t0)/1000).toFixed(1)+" s : "+cg.length+" besoins, "+(pj||[]).length+" projets, "+(tr||[]).length+" épreuves",6000);
+    info(diffText(old,D),8000);
   }catch(e){
     TI=null;FL={msg:errMsg(e)};if(V!="main")status(FL.msg,1);
   }
@@ -440,7 +476,7 @@ function setSt(x,c,m){
 }
 function paint(){
   if(document.hidden||V!="main")return;
-  const r=D.ar?D.ar+300000-Date.now():0,n=r>0?Math.ceil(r/1000):0;
+  const r=D.ar?D.ar+297000-Date.now():0,n=r>0?Math.ceil(r/1000):0;
   if(TI&&TI.u&&Date.now()>=TI.u)TI=null;
   const ti=TI?TI.t:"";
   let x,c="",m=null;
@@ -577,6 +613,7 @@ function alloc(on){
       if(!n.tb.includes(g.c))n.tb.push(g.c);
       /* Tri malin : t1 = nombre d'étapes bloquées juste derrière (ateliers/projets) ; fr = objets différents du stock que l'étape libérerait */
       if(!g.b&&miss>0){
+        if(g.nx)n.t1=Math.max(n.t1,g.nx);
         if(g.ch)n.t1=Math.max(n.t1,D.groups.filter(h=>h.b&&h.c===g.c&&h.ch&&h.ch[0]===g.ch[0]&&h.ch[1]>g.ch[1]).length);
         const o=g.items.filter(j=>j[0]!==id);
         if(o.length&&o.every(j=>!(j[4]>0)))o.forEach(j=>{if(!n.fr.includes(j[0]))n.fr.push(j[0])});
@@ -606,7 +643,7 @@ function main(v){
   const ix={};(S.ord||[]).forEach((id,i)=>ix[id]=i);
   const ordr=arr=>{
     const tr=n=>n.t1>0?1:n.fr.length>0?2:3;
-    arr=arr.slice().sort((x,y)=>(x.pr-y.pr)||(tr(x)-tr(y))||(tr(x)==1?y.t1-x.t1:tr(x)==2?y.fr.length-x.fr.length:0)||(y.miss-x.miss)||x.nm.localeCompare(y.nm,"fr"));
+    arr=arr.slice().sort((x,y)=>(x.pr-y.pr)||(tr(x)-tr(y))||(tr(x)==1?y.t1-x.t1:tr(x)==2?y.fr.length-x.fr.length:0)||(x.miss-y.miss)||x.nm.localeCompare(y.nm,"fr"));
     if(S.ord&&S.ord.length)arr=arr.map((n,i)=>[n,i]).sort((x,y)=>{const p=ix[x[0].id]!=null?ix[x[0].id]:1e9,q=ix[y[0].id]!=null?ix[y[0].id]:1e9;return p-q||x[1]-y[1]}).map(x=>x[0]);
     return arr.filter(n=>n.miss>0).concat(arr.filter(n=>!(n.miss>0)));
   };
