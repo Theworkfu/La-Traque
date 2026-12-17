@@ -333,7 +333,8 @@ function conv(gs,n2){
   return gs.map(g=>{
     const c=cat(g);if(!c)return null;
     let it=g.items||[];
-    return{c,s:g.kind=="research"?0:g.kind=="upgrade"?1:(c=="w"?3:2),b:blk(g),items:it.map(i=>[i.id,i.name,i.needed||0,i.owned||0,i.missing||0,n2[i.id]||""])};
+    const mm=(c=="w"||c=="p")?/^(.+?)[_:\-.](\d+)$/.exec(g.id||""):null;
+    return{c,ch:mm?[mm[1],+mm[2]]:null,s:g.kind=="research"?0:g.kind=="upgrade"?1:(c=="w"?3:2),b:blk(g),items:it.map(i=>[i.id,i.name,i.needed||0,i.owned||0,i.missing||0,n2[i.id]||""])};
   }).filter(Boolean);
 }
 function status(t,e){const s=$("#st");s.dataset.k="";s.style.color="";s.textContent=t;s.className=e?"e":""}
@@ -572,8 +573,14 @@ function alloc(on){
     g.items.forEach(([id,nm,need,own,miss,nm2])=>{
       R[id]=Math.max(R[id]||0,own);
       const k=id+"|"+(bot?"x":"a");
-      const n=E[k]||(E[k]={id,nm,nm2:nm2||N2[id]||"",need:0,own:0,miss:0,s:bot?9:0,bk:!!g.b,bot,pr:9,tb:[]});
+      const n=E[k]||(E[k]={id,nm,nm2:nm2||N2[id]||"",need:0,own:0,miss:0,s:bot?9:0,bk:!!g.b,bot,pr:9,tb:[],t1:0,fr:[]});
       if(!n.tb.includes(g.c))n.tb.push(g.c);
+      /* Tri malin : t1 = nombre d'étapes bloquées juste derrière (ateliers/projets) ; fr = objets différents du stock que l'étape libérerait */
+      if(!g.b&&miss>0){
+        if(g.ch)n.t1=Math.max(n.t1,D.groups.filter(h=>h.b&&h.c===g.c&&h.ch&&h.ch[0]===g.ch[0]&&h.ch[1]>g.ch[1]).length);
+        const o=g.items.filter(j=>j[0]!==id);
+        if(o.length&&o.every(j=>!(j[4]>0)))o.forEach(j=>{if(!n.fr.includes(j[0]))n.fr.push(j[0])});
+      }
       n.need+=need;n.pr=Math.min(n.pr,PR[g.c]);
     });
   });
@@ -598,7 +605,8 @@ function main(v){
   if(!S.show)a=a.filter(n=>n.miss>0);
   const ix={};(S.ord||[]).forEach((id,i)=>ix[id]=i);
   const ordr=arr=>{
-    arr=arr.slice().sort((x,y)=>(x.pr-y.pr)||(y.miss-x.miss)||x.nm.localeCompare(y.nm,"fr"));
+    const tr=n=>n.t1>0?1:n.fr.length>0?2:3;
+    arr=arr.slice().sort((x,y)=>(x.pr-y.pr)||(tr(x)-tr(y))||(tr(x)==1?y.t1-x.t1:tr(x)==2?y.fr.length-x.fr.length:0)||(y.miss-x.miss)||x.nm.localeCompare(y.nm,"fr"));
     if(S.ord&&S.ord.length)arr=arr.map((n,i)=>[n,i]).sort((x,y)=>{const p=ix[x[0].id]!=null?ix[x[0].id]:1e9,q=ix[y[0].id]!=null?ix[y[0].id]:1e9;return p-q||x[1]-y[1]}).map(x=>x[0]);
     return arr.filter(n=>n.miss>0).concat(arr.filter(n=>!(n.miss>0)));
   };
