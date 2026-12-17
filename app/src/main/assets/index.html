@@ -585,7 +585,7 @@ const IC={
   w:sv('<g transform="rotate(45 12 12)"><path d="M18.5 4H9.8C6.8 4 4.7 6.6 4.2 9.6H10.3V19.2A1.7 1.7 0 0 0 13.7 19.2V9.6H18.5Z"/></g>'),
   p:sv('<path d="M12 3.5 21.5 20H2.5Z"/><path d="M8.7 16.5 12 11l3.3 5.5"/>'),
   q:sv('<path d="M12 2.5 21.5 12 12 21.5 2.5 12Z"/><path d="M12 9.7 17.5 15.2 12 20.7 6.5 15.2Z" fill="currentColor"/>'),
-  e:sv('<path d="M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5A3.5 3.5 0 0 1 16.5 11M12 14v4M8.5 20h7"/>'),
+  e:sv('<path d="M7.5 3h9l3.2 4-4.2 5h-7L4.3 7Z"/><path d="M8.3 4.2 12 11.2l3.7-7"/><ellipse cx="12" cy="17" rx="4" ry="4.6"/><ellipse cx="12" cy="17" rx="1.2" ry="1.9" fill="currentColor"/>'),
   a:sv('<path d="M3.5 6.5h17.5a1 1 0 0 1 1 1V11H2.5V7.5a1 1 0 0 1 1-1Z"/><path d="M5 6.5V5.2h2v1.3M18.5 6.5V5.2h2v1.3M9 8.8h5"/><path d="M5.2 11 4 19.5h5l1.2-4.5h3.8c.7 0 1.2-.5 1.4-1.2L16 11M12.3 11.6v2"/>')
 };
 /* Peu d'onglets : le bas du dernier onglet est aligné sur le bas du petit texte sous le bouton */
@@ -602,7 +602,7 @@ addEventListener("resize",alignTabs);
 function tabsHtml(){const al=D.t?alloc({w:1,p:1,a:1,q:1}):[];return S.tabs.filter(k=>hasWork(k,al)).map(k=>'<button class="tb" data-c="'+k+'" aria-pressed="'+!!S.on[k]+'">'+IC[k]+'<span>'+TP[k]+'</span>'+EY(!!S.on[k])+'</button>').join("")}
 function icons(a){return '<span class="ic">'+a.slice().sort((x,y)=>S.tabs.indexOf(x)-S.tabs.indexOf(y)).map(k=>'<span class="ik">'+IC[k]+'<i>'+TL[k]+'</i></span>').join("")+'</span>'}
 function tile(n,red){
-  return '<div class="it'+(n.miss?'':' ok')+(red?' rd':'')+'" data-id="'+n.id+'"><div class="im">'+(fv("i:"+n.id)?'<span class="sr">★</span>':'')+'<b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span>'+icons(n.tb)+'</div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>';
+  return '<div class="it'+(n.miss?'':' ok')+(red?' rd':'')+'" data-id="'+n.id+'" data-k="'+ik(n)+'"><div class="im">'+(fv(ik(n))?'<span class="sr">★</span>':'')+'<b>'+n.nm[0]+'</b><img alt="" src="https://cdn.arctracker.io/items/v2/'+n.id+'.png" data-f="https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/'+n.id+'.png" onerror="ie(this)"><span class="ct">'+n.own+'/'+n.need+'</span>'+icons(n.tb)+'</div><div class="nm">'+n.nm+'</div>'+(S.lang2&&n.nm2&&n.nm2!=n.nm?'<div class="n2">'+n.nm2+'</div>':'')+'</div>';
 }
 function alloc(on){
   const E={},R={},N2={},PR={};S.tabs.forEach((k,i)=>PR[k]=i);
@@ -645,8 +645,8 @@ function main(v){
   if(!S.show)a=a.filter(n=>n.miss>0);
   const ordr=arr=>{
     const tr=n=>n.t1>0?1:n.fr.length>0?2:3;
-    arr=arr.slice().sort((x,y)=>(x.pr-y.pr)||(fv("i:"+y.id)-fv("i:"+x.id))||(tr(x)-tr(y))||(tr(x)==1?y.t1-x.t1:tr(x)==2?y.fr.length-x.fr.length:0)||(x.miss-y.miss)||x.nm.localeCompare(y.nm,"fr"));
-    return arr.filter(n=>n.miss>0||fv("i:"+n.id)).concat(arr.filter(n=>!(n.miss>0||fv("i:"+n.id))));
+    arr=arr.slice().sort((x,y)=>(x.pr-y.pr)||(fv(ik(y))-fv(ik(x)))||(tr(x)-tr(y))||(tr(x)==1?y.t1-x.t1:tr(x)==2?y.fr.length-x.fr.length:0)||(x.miss-y.miss)||x.nm.localeCompare(y.nm,"fr"));
+    return arr.filter(n=>n.miss>0||fv(ik(n))).concat(arr.filter(n=>!(n.miss>0||fv(ik(n)))));
   };
   const any=Object.values(S.on).some(Boolean);
   const tileOn=["p","a","w","q"].some(k=>S.on[k]);
@@ -719,6 +719,8 @@ document.addEventListener("contextmenu",e=>{if(e.target.closest&&e.target.closes
 /* --- Étoile : appui long sur une case (objet ou texte de mission) = la remonte en haut de sa catégorie ; ré-appui long = la remet à sa place --- */
 let stT=null,stC=null,stX=0,stY=0;
 const fv=k=>(S.fav||[]).includes(k)?1:0;
+/* clé d'étoile d'un objet : propre à la catégorie (onglet) où sa case est rangée */
+const ik=n=>"i:"+n.id+"@"+S.tabs[n.pr];
 function toggleFav(k){
   const a=S.fav||[];S.fav=a.includes(k)?a.filter(x=>x!==k):a.concat(k);
   save();try{navigator.vibrate&&navigator.vibrate(25)}catch(e){}
@@ -727,7 +729,7 @@ function toggleFav(k){
 document.addEventListener("pointerdown",e=>{
   if(e.button>0||V!="main")return;
   const t=e.target.closest&&e.target.closest("#v .it, #v .td");if(!t)return;
-  const k=t.classList.contains("it")?"i:"+t.dataset.id:t.dataset.k;if(!k)return;
+  const k=t.dataset.k;if(!k)return;
   stC=k;stX=e.clientX;stY=e.clientY;clearTimeout(stT);
   stT=setTimeout(()=>{if(stC){const q=stC;stC=null;toggleFav(q)}},500);
 });
@@ -742,12 +744,19 @@ function fl2(cur){
 }
 function cfg(v){
   v.innerHTML=`<div class="help"><b>Ta clé personnelle</b> (arc_u1_…) : à créer dans les réglages du site arctracker.io, rubrique Accès développeur. Une seule clé suffit. Elle reste sur ton téléphone.</div>
-  <div class="f"><span>Clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}"></div>
+  <div class="f"><span>Clé personnelle</span><input id="uk" type="password" autocomplete="off" value="${S.userKey||""}" ${S.userKey?"readonly":""}></div>
+  ${S.userKey?'<button id="ukb" style="width:100%">Modifier la clé</button>':""}
   <div class="f"><span>Langue principale</span><select id="lg"><option value="fr">Français</option><option value="en">Anglais</option></select></div>
   <div class="f"><span>Langue secondaire</span><select id="lg2"></select></div>
   <div class="f"><span>Garder l’écran allumé</span><select id="aw"><option value="0">Non</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option></select></div>
   <label class="t"><input type="checkbox" id="sh" ${S.show?"checked":""}>Afficher les objets déjà collectés</label>
   <div class="row"><button class="p" id="sv">Enregistrer les réglages</button><button id="bk">Retour</button></div>`;
+  if($("#ukb")){let uc=0;$("#ukb").onclick=()=>{
+    const b=$("#ukb"),u=$("#uk");
+    if(!u.readOnly){u.readOnly=true;b.textContent="Modifier la clé";return}
+    if(!uc){b.textContent="Confirmer : modifier la clé ?";uc=setTimeout(()=>{uc=0;b.textContent="Modifier la clé"},4000);return}
+    clearTimeout(uc);uc=0;u.readOnly=false;b.textContent="Verrouiller la clé";u.focus();
+  }}
   $("#lg").value=S.lang||"fr";
   $("#aw").value=String(+S.awm||0);
   fl2(S.lang2||"");
