@@ -639,13 +639,14 @@ function alloc(on){
     g.items.forEach(([id,nm,need,own,miss,nm2])=>{
       R[id]=Math.max(R[id]||0,own);
       const k=id+"|"+(bot?"x":"a");
-      const n=E[k]||(E[k]={id,nm,nm2:nm2||N2[id]||"",need:0,own:0,miss:0,s:bot?9:0,bk:!!g.b,bot,pr:9,tb:[],t1:0,nx:0,dc:0,fr:[]});
+      const n=E[k]||(E[k]={id,nm,nm2:nm2||N2[id]||"",need:0,own:0,miss:0,s:bot?9:0,bk:!!g.b,bot,pr:9,tb:[],t1:0,nx:0,dc:0,fin:false,fr:[]});
       if(!n.tb.includes(g.c))n.tb.push(g.c);
       /* Tri malin : t1 = nombre d'étapes bloquées juste derrière (ateliers/projets) ; fr = objets différents du stock que l'étape libérerait */
       if(g.c=="q"&&(g.b||miss>0)){n.nx=Math.max(n.nx,g.nx||0);n.dc=Math.max(n.dc,g.dc||0)}
       if(!g.b&&miss>0){
         if(g.ch)n.t1=Math.max(n.t1,D.groups.filter(h=>h.b&&h.c===g.c&&h.ch&&h.ch[0]===g.ch[0]&&h.ch[1]>g.ch[1]).length);
         const o=g.items.filter(j=>j[0]!==id);
+        if(g.c=="q"&&o.every(j=>!(j[4]>0)))n.fin=true;
         if(o.length&&o.every(j=>!(j[4]>0)))o.forEach(j=>{if(!n.fr.includes(j[0]))n.fr.push(j[0])});
       }
       n.need+=need;n.pr=Math.min(n.pr,PR[g.c]);
@@ -672,9 +673,9 @@ function main(v){
   if(!S.show)a=a.filter(n=>n.miss>0);
   const ordr=arr=>{
     const isq=n=>S.tabs[n.pr]=="q";
-    const tr=n=>isq(n)?(n.fr.length>0?1:n.nx>0?2:n.dc>0?3:4):(n.t1>0?1:n.fr.length>0?2:3);
-    const sc=n=>{const t=tr(n);return isq(n)?(t==1?n.fr.length:t==2?n.nx:t==3?n.dc:0):(t==1?n.t1:t==2?n.fr.length:0)};
-    arr=arr.slice().sort((x,y)=>(fv(ik(y))-fv(ik(x)))||(x.pr-y.pr)||(tr(x)-tr(y))||(sc(y)-sc(x))||((isq(x)&&isq(y))?y.dc-x.dc:0)||(x.miss-y.miss)||x.nm.localeCompare(y.nm,"fr"));
+    const tr=n=>isq(n)?(n.fin?1:n.nx>0?2:n.dc>0?3:4):(n.t1>0?1:n.fr.length>0?2:3);
+    const sc=n=>{const t=tr(n);return isq(n)?(t<=2?n.nx:t==3?n.dc:0):(t==1?n.t1:t==2?n.fr.length:0)};
+    arr=arr.slice().sort((x,y)=>(fv(ik(y))-fv(ik(x)))||(x.pr-y.pr)||(tr(x)-tr(y))||(sc(y)-sc(x))||((isq(x)&&isq(y))?y.dc-x.dc:0)||((isq(x)&&isq(y))?y.fr.length-x.fr.length:0)||(x.miss-y.miss)||x.nm.localeCompare(y.nm,"fr"));
     return arr.filter(n=>n.miss>0||fv(ik(n))).concat(arr.filter(n=>!(n.miss>0||fv(ik(n)))));
   };
   const any=Object.values(S.on).some(Boolean);
