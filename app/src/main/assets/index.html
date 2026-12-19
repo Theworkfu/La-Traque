@@ -494,7 +494,17 @@ function setSt(x,c,m){
     s.appendChild(document.createTextNode(m.t));
   }else s.textContent=x;
 }
+let PT=0;
+function nextDelay(){
+  const now=Date.now();let d=60000;
+  if(D.t)d=60000-((now-D.t)%60000)+50;
+  if(D.ar&&D.ar+297000>now)d=1000;
+  if(TI&&TI.u)d=Math.min(d,Math.max(250,TI.u-now));
+  if(MSG&&now-MSG.t0<60000)d=Math.min(d,Math.max(250,MSG.t0+60000-now));
+  return d;
+}
 function paint(){
+  clearTimeout(PT);
   if(document.hidden||V!="main")return;
   const r=D.ar?D.ar+297000-Date.now():0,n=r>0?Math.ceil(r/1000):0;
   if(TI&&TI.u&&Date.now()>=TI.u)TI=null;
@@ -511,10 +521,10 @@ function paint(){
     else x=D.t?ago():"";
   }
   setSt(x,c,m);
+  PT=setTimeout(paint,nextDelay());
 }
 function stamp(){paint()}
 function tickAgo(){paint()}
-setInterval(tickAgo,1000);
 
 /* Date de dernière lecture du stock dans le jeu (inventaire) */
 async function readAr(){const d=await callTool("get_my_inventory",{limit:1});const a=d&&d.readFromGame&&d.readFromGame.at;const t=a?Date.parse(a):0;return t>0?t:0}
@@ -833,7 +843,7 @@ $("#sync").onclick=()=>{const u="https://arctracker.io/fr";FL=null;MSG=null;setB
 $("#gear").onclick=()=>{V="cfg";render()};
 let lastOC=Date.now();
 function ocSoon(){const t=Date.now();if(t-lastOC<5000)return;lastOC=t;awake();tickAgo();poll();openCheck()}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible")ocSoon();else awake()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){paint();ocSoon()}else awake()});
 window.addEventListener("focus",ocSoon);window.addEventListener("pageshow",ocSoon);
 awake();
 if(!S.userKey)V="cfg";
