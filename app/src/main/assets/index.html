@@ -839,7 +839,7 @@ function render(){
   c?cfg(v):main(v);
 }
 $("#tg").onclick=e=>{const b=e.target.closest&&e.target.closest(".tb");if(!b||Date.now()<noClick)return;const c=b.dataset.c;S.on[c]=!S.on[c];save();render()};
-$("#sync").onclick=()=>{const u="https://arctracker.io/fr";FL=null;MSG=null;setBusy(busy);if(window.NativeHttp&&NativeHttp.openSite){startBase();NativeHttp.openSite(u)}else{let w=null;try{w=window.open(u,"_blank")}catch(e){}if(!w)location.href=u}};
+$("#sync").onclick=()=>{const u="https://arctracker.io/fr";FL=null;MSG=null;setBusy(busy);if(window.NativeHttp&&NativeHttp.openSite){startBase();try{NativeHttp.setManual&&NativeHttp.setManual(!!D.mf)}catch(e){}NativeHttp.openSite(u)}else{let w=null;try{w=window.open(u,"_blank")}catch(e){}if(!w)location.href=u}};
 $("#gear").onclick=()=>{V="cfg";render()};
 let lastOC=Date.now();
 function ocSoon(){const t=Date.now();if(t-lastOC<5000)return;lastOC=t;awake();tickAgo();poll();openCheck()}
