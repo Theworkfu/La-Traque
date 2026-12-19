@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
     private WebView site;  // le site arctracker.io (sans passerelle), posé sous l'appli ou par-dessus
     private boolean siteOn = false;
     private boolean clearHist = false;
+    private volatile boolean manualFlag = false; // modification manuelle détectée par l'appli
     private boolean bannerPending = false; // cadre rouge à poser sur le site à chaque ouverture
     private static final String BANNER_JS = "(function(){if(document.getElementById('lt-mf'))return;"
             + "var d=document.createElement('div');d.id='lt-mf';"
@@ -141,7 +142,7 @@ public class MainActivity extends Activity {
     private void showSite(String url) {
         if (url == null || !url.startsWith(SITE_HOME)) url = SITE_HOME + "fr";
         clearHist = true;
-        bannerPending = true;
+        bannerPending = manualFlag;
         site.loadUrl(url);
         siteOn = true;
         site.bringToFront();
@@ -272,6 +273,11 @@ public class MainActivity extends Activity {
                     web.setKeepScreenOn(on);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void setManual(boolean manual) {
+            manualFlag = manual;
         }
 
         @JavascriptInterface
