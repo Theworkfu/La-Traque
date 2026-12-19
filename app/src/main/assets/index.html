@@ -410,7 +410,7 @@ async function readDates(){
   const pl=Array.isArray(d.projects)?d.projects:((d.projects&&d.projects.projects)||[]);
   pl.forEach(up);
   const me=so.lastManualEdit&&so.lastManualEdit.at?Date.parse(so.lastManualEdit.at):0;
-  const mf=me>0||(typeof so.manual=="number"&&so.manual>0);
+  const mf=me>0&&me>Math.max(a||0,g||0);
   const n=x=>x==null?"":x;
   const sg=[d.quests&&d.quests.completed&&d.quests.completed.count,d.blueprints&&d.blueprints.learned,d.workshop&&d.workshop.levelsBuilt,so.manual].map(n).join("|");
   return{ar:Math.max(a||0,g||0),mo:m||0,sg,mf};
