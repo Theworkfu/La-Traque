@@ -60,6 +60,17 @@ public class MainActivity extends Activity {
     private WebView site;  // le site arctracker.io (sans passerelle), posé sous l'appli ou par-dessus
     private boolean siteOn = false;
     private boolean clearHist = false;
+    private boolean bannerPending = false; // cadre rouge à poser sur le site à chaque ouverture
+    private static final String BANNER_JS = "(function(){if(document.getElementById('lt-mf'))return;"
+            + "var d=document.createElement('div');d.id='lt-mf';"
+            + "d.style.cssText='position:fixed;top:8px;left:8px;right:8px;z-index:2147483647;background:#3a0d0d;"
+            + "border:2px solid #e23b3b;color:#fff;border-radius:10px;padding:10px 40px 10px 12px;"
+            + "font:14px/1.3 sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.5)';"
+            + "d.textContent='Modifications manuelles sur arctracker.io, allez dans Paramètres / Réinitialiser la progression';"
+            + "var x=document.createElement('button');x.textContent='×';x.setAttribute('aria-label','Fermer');"
+            + "x.style.cssText='position:absolute;top:2px;right:4px;width:34px;height:34px;background:none;border:0;"
+            + "color:#fff;font-size:26px;line-height:1';"
+            + "x.onclick=function(){d.remove()};d.appendChild(x);document.documentElement.appendChild(d)})();";
     // 0 = rien à surveiller, 1 = site ouvert : on attend « Synchronisation en cours », 2 = appli au premier plan : on attend la fin
     private int phase = 0;
     private long phaseT0 = 0;
@@ -101,6 +112,10 @@ public class MainActivity extends Activity {
                     clearHist = false;
                     v.clearHistory();
                 }
+                if (bannerPending && url != null && url.startsWith(SITE_HOME)) {
+                    bannerPending = false;
+                    v.evaluateJavascript(BANNER_JS, null);
+                }
             }
         });
         root.addView(site, new FrameLayout.LayoutParams(
@@ -126,6 +141,7 @@ public class MainActivity extends Activity {
     private void showSite(String url) {
         if (url == null || !url.startsWith(SITE_HOME)) url = SITE_HOME + "fr";
         clearHist = true;
+        bannerPending = true;
         site.loadUrl(url);
         siteOn = true;
         site.bringToFront();
